@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>運転シミュレーター | WebXR</title>
+    <link rel="icon" href="data:," />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #12222b;
+        font:
+          14px "Yu Gothic UI",
+          sans-serif;
+        color: white;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+        touch-action: none;
+      }
+      header,
+      footer {
+        position: fixed;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        left: 0;
+        width: 100%;
+        padding: 15px 22px;
+        background: linear-gradient(#071119df, transparent);
+        pointer-events: none;
+      }
+      header {
+        top: 0;
+      }
+      footer {
+        bottom: 0;
+        justify-content: center;
+        background: linear-gradient(transparent, #061015ed);
+        padding-top: 32px;
+      }
+      button,
+      select {
+        pointer-events: auto;
+        cursor: pointer;
+        font: inherit;
+        font-weight: bold;
+        color: white;
+        background: #10232ce8;
+        border: 1px solid #ffffff52;
+        border-radius: 6px;
+        padding: 10px 15px;
+      }
+      button:hover {
+        background: #336169;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      b {
+        font: italic 900 29px Arial;
+        color: #63ffda;
+        border-bottom: 3px solid #ef5796;
+        padding-right: 9px;
+      }
+      strong {
+        letter-spacing: 0.14em;
+        margin: 0 auto 0 7px;
+        text-shadow: 0 1px 3px black;
+      }
+      #vr {
+        background: #087967;
+      }
+      #vr:disabled {
+        background: #233940;
+        color: #c7cfd4;
+        cursor: default;
+      }
+      [data-key="eb"] {
+        background: #9e322c;
+      }
+      kbd {
+        color: #8cdbc9;
+        margin-left: 9px;
+      }
+      output {
+        margin: 0 12px;
+        font: bold 18px monospace;
+        text-shadow: 0 1px 5px black;
+      }
+      dialog {
+        background: #10232cf7;
+        color: white;
+        line-height: 1.9;
+        border: 1px solid #72aeaf;
+        border-radius: 12px;
+        max-width: min(510px, 92%);
+        padding: 24px;
+      }
+      dialog::backdrop {
+        background: #0006;
+      }
+      #restore {
+        display: none;
+        position: fixed;
+        top: 12px;
+        right: 14px;
+        opacity: 0.36;
+        padding: 6px 10px;
+      }
+      #restore:hover,
+      #restore:focus-visible {
+        opacity: 1;
+      }
+      @media (hover: hover) {
+        #restore:not(:hover):not(:focus-visible) {
+          opacity: 0;
+        }
+      }
+      .clean header,
+      .clean footer {
+        display: none;
+      }
+      .clean #restore {
+        display: block;
+      }
+      [data-key="cruise"][aria-pressed="true"] {
+        background: #126950;
+      }
+      @media (max-width: 580px) {
+        footer {
+          justify-content: center;
+        }
+        header b {
+          display: none;
+        }
+        header #start {
+          flex: 1;
+        }
+        header #weather {
+          max-width: 24vw;
+        }
+        header #vr,
+        header #guide {
+          margin-left: auto;
+        }
+      }
+      @media (max-width: 1160px) {
+        strong {
+          display: none;
+        }
+        b {
+          margin-right: auto;
+        }
+      }
+      @media (max-width: 980px) {
+        strong,
+        kbd {
+          display: none;
+        }
+        header,
+        footer {
+          padding: 7px;
+          gap: 4px;
+          flex-wrap: wrap;
+        }
+        b {
+          margin-right: auto;
+        }
+        button,
+        select {
+          padding: 8px;
+          font-size: 12px;
+        }
+        output {
+          font-size: 14px;
+          margin: 0 4px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <b>XR</b><strong>運転シミュレーター</strong>
+      <select id="start" aria-label="開始位置">
+        <option>発駅 ・ 0 km</option>
+        <option>高速走行 ・ 14.5 km</option>
+        <option>終着駅進入 ・ 56.3 km</option>
+        <option>通過駅手前 ・ 29.6 km</option>
+        <option>分岐器手前 ・ 61.2 km</option>
+      </select>
+      <select id="weather" aria-label="外の景色">
+        <option value="day">晴天</option>
+        <option value="dusk">夕景</option>
+        <option value="rain">雨天</option>
+      </select>
+      <button id="restart">やり直す</button><button id="pause">一時停止</button
+      ><button id="guide">操作案内</button><button id="vr">VR 開始</button>
+    </header>
+    <button id="restore" aria-label="操作パネルを表示">表示 H</button>
+    <footer>
+      <button data-key="eb">非常<kbd>Space</kbd></button
+      ><button data-key="reset">復帰<kbd>R</kbd></button>
+      <button data-key="apply">制動 ＋<kbd>A</kbd></button
+      ><button data-key="release">緩め<kbd>Z</kbd></button>
+      <output></output>
+      <button data-key="cruise">定速<kbd>D</kbd></button>
+      <button data-key="cut">切<kbd>C</kbd></button
+      ><button data-key="down">力行 −<kbd>↑</kbd></button
+      ><button data-key="up">力行 ＋<kbd>↓</kbd></button>
+    </footer>
+    <dialog>
+      <h2>運転操作</h2>
+      <p>
+        発駅ではブレーキを動かすと時計が進みます。Z で B4 から B0 まで緩め、↓
+        で力行します。長押しで連続操作できます。C で惰行、A
+        で制動します。左右のハンドルはマウスやタッチでも上下に動かせます。窓をドラッグすると視点が動き、ダブルクリックで戻ります。
+      </p>
+      <p>
+        30 km/h以上でブレーキを緩めた状態で D を押すと、現在の速度を保ちます。D
+        の再操作、力行、切、制動、速度制限への接近で解除します。
+      </p>
+      <p>
+        H で操作パネルの表示切替、P で一時停止・再開。ホイールで拡大、[ と ]
+        で目線の高さを調整できます。夕景は時刻を変えずに光を切り替えます。
+      </p>
+      <p>
+        黄色の照査速度を超えると自動制動します。介入後は力行を切ってから再投入してください。終着駅では残距離を確認し、最後は左側窓の赤い矢印と「10」の中心を合わせて停車します。非常制動後は停車し、力行を切り、B1以上で復帰してください。
+      </p>
+      <p>
+        VR
+        は着席して正面を向いて開始します。左スティックを手前に倒すと制動、奥で緩め、右は手前で力行、奥で減段します。光線でハンドルを選んでトリガーを引きながら前後にも動かせます。赤は非常、緑は復帰、青は定速です。
+      </p>
+      <p>
+        31.1 kmの中間駅は中央の本線を通過し、30.9
+        km先の終着駅で停車します。全長62.0
+        kmの架空区間です。実車の訓練には使用できません。
+      </p>
+      <button id="close">閉じる</button>
+    </dialog>
+    <div
+      id="loading"
+      role="alert"
+      style="
+        position: fixed;
+        top: 45%;
+        left: 10%;
+        width: 80%;
+        text-align: center;
+      "
+    >
+      運転台を読み込んでいます…
+    </div>
+    <script type="module">
+      const loading = document.querySelector("#loading");
+      import("./main.js")
+        .then(() => loading.remove())
+        .catch((error) => {
+          console.error(error);
+          loading.textContent = "起動できませんでした。 " + error.message + " ";
+          const retry = document.createElement("button");
+          retry.textContent = "再読み込み";
+          retry.onclick = () => location.reload();
+          loading.append(retry);
+        });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+video/
+.preview*
+videos/
+*.mp4
+*.mov
+*.blend*
+*.zip
+.env*
+tools/preview-tunnel.mjs

@@ -1,0 +1,91 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  boards,
+  layout,
+  routeOffset,
+  stations,
+  separation,
+  numberBoard,
+  throat,
+} from "./stations.js";
+import { pass, end, Train, timetable, pattern, grade } from "./train.js";
+import { X } from "./land.js";
+import { trackwork } from "./track.js";
+test("31.1 + 30.9 km route, three straight four-track stations", () => {
+  assert.equal(pass, 31100);
+  assert.equal(end - pass, 30900);
+  for (const { center, stop } of stations) {
+    let boards = 0;
+    for (let s = center - throat + 2.5; s < center + throat; s += 5) {
+      assert.equal(X(s), X(center));
+      assert.equal(grade(s), 0);
+      if (numberBoard(s)) boards++;
+      if (!layout(s).platform) continue;
+      const slabs = [];
+      trackwork(s, (x, y, z, w, h, d, c, material) => {
+        if (material === "slab") slabs.push(x);
+      });
+      assert.deepEqual(
+        slabs.sort((a, b) => a - b),
+        [-5, 0, 4.3, 9.3],
+      );
+      assert.equal(routeOffset(s), stop ? -5 : 0);
+    }
+    assert.equal(boards, 3);
+  }
+});
+test("turnout tangent, speed and rail continuity", () => {
+  assert.equal(separation(0), 0);
+  assert.ok(Math.abs(separation(71) - separation(70) - 1 / 18) < 1e-10);
+  for (let s = 0; s <= end; s++) {
+    const { u, station } = layout(s);
+    if (u < 0 || u > 145) continue;
+    assert.ok(Math.abs(routeOffset(s + 1) - routeOffset(s)) < 0.056);
+    assert.ok(station.stop ? pattern(s).cap <= 80 : pattern(s).cap === 320);
+  }
+});
+test("clock records passing once and records arrival at rest", () => {
+  const t = new Train(3);
+  assert.ok(t.now < timetable.through);
+  for (let i = 0; i < 2000; i++) t.step(0.01);
+  assert.ok(t.s > pass && t.passedAt > 0 && t.passedAt < t.now);
+  const time = t.passedAt;
+  t.step(0.01);
+  assert.equal(time, t.passedAt);
+  const a = new Train(4);
+  for (let i = 0; i < 15000; i++) a.step(0.01);
+  assert.ok(a.arrivedAt !== null && Math.abs(a.s - end) < 2);
+});
+test("brake cylinder builds up, vents and responds to emergency; reservoir recharges", () => {
+  const t = new Train();
+  t.b = 0;
+  t.step(0.01);
+  assert.ok(t.bc > 0 && t.bc < 0.23);
+  for (let i = 0; i < 600; i++) t.step(0.01);
+  assert.ok(t.bc < 0.001);
+  t.control("eb");
+  t.step(0.01);
+  assert.ok(t.bc > 0 && t.bc < 0.1);
+  for (let i = 0; i < 300; i++) t.step(0.01);
+  assert.ok(t.bc > 0.49 && t.mr < 0.86);
+  t.mr = 0.75;
+  t.step(0.01);
+  assert.ok(t.mr > 0.75);
+});
+test("stop targets line up with the cab side window", () => {
+  assert.deepEqual(
+    boards.filter((b) => b.kind === "stop").map((b) => b.s),
+    [0, pass + 125, end],
+  );
+});
+test("a conservative run reaches the intermediate station with margin", () => {
+  const t = new Train();
+  for (let i = 0; i < 2700 && t.s < pass; i++) {
+    if (t.b) t.control("release");
+    else t.control(t.speed < pattern(t.s).cap - 15 ? "up" : "cut");
+    for (let j = 0; j < 20; j++) t.step(0.01);
+    assert.ok(!t.eb && !t.auto);
+  }
+  assert.ok(t.passedAt !== null && t.passedAt < timetable.through - 30);
+});

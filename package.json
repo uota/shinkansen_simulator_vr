@@ -1,0 +1,25 @@
+{
+  "name": "shinkansen_simulator",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test",
+    "dev": "vite",
+    "build": "vite build",
+    "vr": "vite --mode vr --host 0.0.0.0",
+    "preview-test": "node preview.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "three": "^0.188.0",
+    "vite": "^7.3.8"
+  },
+  "type": "module",
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3"
+  }
+}
