@@ -241,6 +241,38 @@ try {
     };
   });
   console.log("Offline audio", audio);
+  const chimes = await page.evaluate(async () => {
+    const { createEngine } = await import("/sound.js");
+    const { Train } = await import("/train.js");
+    const ctx = new OfflineAudioContext(1, 48000 * 8, 48000);
+    const play = createEngine(ctx),
+      train = new Train();
+    for (const [i, s] of [0, 700, 2400, 5100].entries()) {
+      train.s = s;
+      play(train, false, i * 2);
+      play(train, false, i * 2 + 0.2);
+    }
+    const samples = (await ctx.startRendering()).getChannelData(0);
+    function amplitude(t, hz) {
+      let x = 0,
+        y = 0;
+      for (let i = 0; i < 9600; i++) {
+        const a = (i * 2 * Math.PI * hz) / 48000,
+          v = samples[Math.round(t * 48000) + i];
+        x += v * Math.cos(a);
+        y += v * Math.sin(a);
+      }
+      return Math.hypot(x, y) / 4800;
+    }
+    return [0, 2, 4, 6].map((t) => [
+      amplitude(t + 0.05, 3432),
+      amplitude(t + 0.05, 2604),
+      amplitude(t + 0.66, 2604),
+    ]);
+  });
+  assert.ok(chimes[0].every((v) => v < 0.001));
+  for (const [high, earlyLow, low] of chimes.slice(1))
+    assert.ok(high > 0.003 && earlyLow < 0.001 && low > 0.005);
   assert.ok(audio.peak > 0.01 && audio.peak < 1 && audio.paused < 0.001);
   assert.deepEqual(errors, []);
 } finally {

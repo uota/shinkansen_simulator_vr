@@ -221,15 +221,17 @@ function portalLabel(text) {
 }
 function approachMarker() {
   return new T.MeshBasicMaterial({
-    map: surface(256, 336, (g, f) => {
-      f("#131416", 0, 0, 256, 336);
-      f("#ffcc14", 9, 9, 238, 318);
-      g.strokeStyle = "#121318";
-      g.lineWidth = 56;
-      g.beginPath();
-      g.moveTo(12, 310);
-      g.lineTo(244, 26);
-      g.stroke();
+    map: surface(240, 400, (g, f) => {
+      f("#c13e1b", 0, 0, 240, 400);
+      for (const y of [80, 240]) {
+        f("#252627", 0, y, 240, 80);
+        for (const x of [53, 187]) {
+          g.fillStyle = "#dad7bf";
+          g.beginPath();
+          g.arc(x, y + (y === 80 ? 20 : 60), 5, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
     }),
   });
 }

@@ -246,21 +246,22 @@ function section(start, mats) {
     }
   }
   function stopTarget(x, s) {
-    const tilt = 0.78;
-    s += 0.056 * Math.cos(tilt);
+    // Face the driver's side window squarely at the stop line.
+    const tilt = Math.PI / 2;
+    x -= 0.056;
     const bracket = 0xbcb49e;
     // Clamp the hanger to the platform canopy, with a diagonal brace behind it.
-    put(x - 0.37, 5.14, s + 0.12, 1.03, 0.12, 0.19, bracket);
-    put(x, 4, s + 0.12, 0.095, 2.35, 0.105, bracket);
-    put(x - 0.63, 4.63, s + 0.12, 1.64, 0.069, 0.085, bracket, "plain", -0.68);
-    put(x + 0.058, 4, s + 0.12, 0.016, 2.34, 0.016, 0x202224);
+    put(x - 0.37, 5.14, s, 1.03, 0.12, 0.19, bracket);
+    put(x - 0.12, 4, s, 0.095, 2.35, 0.105, bracket);
+    put(x - 0.75, 4.63, s, 1.64, 0.069, 0.085, bracket, "plain", -0.68);
+    put(x - 0.12, 4, s + 0.058, 0.016, 2.34, 0.016, 0x202224);
     const width = 0.55;
     for (const [cars, y] of [
       [12, 4.57],
       [10, 3.74],
       [8, 2.91],
     ]) {
-      put(x, y, s + 0.061, 0.19, 0.25, 0.089, iron);
+      put(x - 0.061, y, s, 0.089, 0.25, 0.19, iron);
       put(x, y, s, width, width, 0.105, 0x191b1e, "plain", Math.PI / 4, tilt);
       put(
         x + 0.056 * Math.sin(tilt),
@@ -284,8 +285,11 @@ function section(start, mats) {
         continue;
       }
       const h = 3.48;
-      put(x, h * 0.5, s, 0.09, h, 0.09, 0x828787);
-      put(x, h, s - 0.063, 0.72, 0.95, 1, white, kind, 0, 0, flat);
+      put(x + 0.44, 2.2, s, 0.18, 4.4, 0.18, 0x828787, "plain", 0, 0, round);
+      for (const dy of [-0.28, 0.28])
+        put(x + 0.22, h + dy, s, 0.53, 0.05, 0.06, iron);
+      put(x, h, s - 0.052, 0.66, 1.1, 0.04, iron);
+      put(x, h, s - 0.076, 0.66, 1.1, 1, white, kind, 0, 0, flat);
     }
   for (let i = 0; i < 100; i += 5) {
     const s = start + i + 2.5;

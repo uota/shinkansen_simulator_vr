@@ -1,4 +1,4 @@
-import { tunnel } from "./train.js";
+import { pattern, tunnel } from "./train.js";
 import { layout } from "./stations.js";
 import { approaching, crossing } from "./route.js";
 let ctx, engine;
@@ -81,6 +81,7 @@ export function createEngine(audio) {
   const brake = layer("bandpass", 1.25),
     release = layer("highpass", 0.75);
   let ringReady = 0;
+  let previousTrain, previousCap;
   let last = "",
     prevBC = 0,
     prevJoint = "",
@@ -218,10 +219,21 @@ export function createEngine(audio) {
       if (id !== prevJoint) joint(time);
       prevJoint = id;
     }
+    const cap = Math.floor(pattern(t.s).cap);
+    const raised = previousTrain === t && cap > previousCap;
+    if (previousTrain !== t) {
+      last = "";
+      ringReady = 0;
+    }
+    previousTrain = t;
+    previousCap = cap;
     const state = t.eb ? "eb" : t.auto ? "auto" : t.warning ? "warn" : "";
     // Two resonances repeatedly heard in the museum recording. Avoid
     // restarting the notification for short warning/brake transitions.
-    if (state && last !== state && (state === "eb" || time >= ringReady)) {
+    if (
+      (raised && !t.eb) ||
+      (state && last !== state && (state === "eb" || time >= ringReady))
+    ) {
       const emergency = state === "eb";
       ringReady = time + 2.4;
       const strike = (hz, delay, level, decay) => {
@@ -242,10 +254,10 @@ export function createEngine(audio) {
         for (const delay of [0, 0.22, 0.44]) strike(960, delay, 0.058, 0.34);
       } else {
         const level = state === "warn" ? 0.021 : 0.029;
-        strike(2604, 0, level, 0.88);
-        strike(1302, 0, level * 0.22, 0.42);
-        strike(3432, 0.61, level * 0.51, 0.67);
-        strike(1716, 0.61, level * 0.15, 0.39);
+        strike(3432, 0, level * 0.51, 0.67);
+        strike(1716, 0, level * 0.15, 0.39);
+        strike(2604, 0.61, level, 0.88);
+        strike(1302, 0.61, level * 0.22, 0.42);
       }
     }
     last = state;
