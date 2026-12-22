@@ -36,7 +36,7 @@ export function layout(s) {
 }
 export const routeOffset = (s) => layout(s).route;
 export const boards = [
-  { s: end - 3000, x: -2.76, kind: "approach" },
+  ...[pass, end].map((s) => ({ s: s - 3000, x: -2.76, kind: "approach" })),
   ...[0, pass + 125, end].map((s) => ({ s: s, x: -7.28, kind: "stop" })),
 ];
 export const numberBoard = (s) => {

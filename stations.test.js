@@ -12,10 +12,10 @@ import {
 import { pass, end, Train, timetable, pattern, grade } from "./train.js";
 import { X } from "./land.js";
 import { trackwork } from "./track.js";
-test("only the scheduled stop has an approach board 3 km ahead", () => {
+test("approach boards stand 3 km before both the through station and the final stop", () => {
   assert.deepEqual(
     boards.filter((b) => b.kind === "approach").map((b) => b.s),
-    [59000],
+    [28100, 59000],
   );
 });
 test("31.1 + 30.9 km route, three straight four-track stations", () => {
