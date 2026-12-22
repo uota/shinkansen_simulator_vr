@@ -246,34 +246,33 @@ function section(start, mats) {
     }
   }
   function stopTarget(x, s) {
-    // Face the driver's side window squarely at the stop line.
-    const tilt = Math.PI / 2;
-    x -= 0.056;
+    // The face is perpendicular to the track. Only roll the square into a diamond.
+    const back = s + 0.176;
     const bracket = 0xbcb49e;
     // Clamp the hanger to the platform canopy, with a diagonal brace behind it.
-    put(x - 0.37, 5.14, s, 1.03, 0.12, 0.19, bracket);
-    put(x - 0.12, 4, s, 0.095, 2.35, 0.105, bracket);
-    put(x - 0.75, 4.63, s, 1.64, 0.069, 0.085, bracket, "plain", -0.68);
-    put(x - 0.12, 4, s + 0.058, 0.016, 2.34, 0.016, 0x202224);
+    put(x - 0.37, 5.14, back, 1.03, 0.12, 0.19, bracket);
+    put(x, 4, back, 0.095, 2.35, 0.105, bracket);
+    put(x - 0.63, 4.63, back, 1.64, 0.069, 0.085, bracket, "plain", -0.68);
+    put(x + 0.058, 4, back, 0.016, 2.34, 0.016, 0x202224);
     const width = 0.55;
     for (const [cars, y] of [
       [12, 4.57],
       [10, 3.74],
       [8, 2.91],
     ]) {
-      put(x - 0.061, y, s, 0.089, 0.25, 0.19, iron);
-      put(x, y, s, width, width, 0.105, 0x191b1e, "plain", Math.PI / 4, tilt);
+      put(x, y, s + 0.117, 0.19, 0.25, 0.089, iron);
+      put(x, y, s + 0.056, width, width, 0.105, 0x191b1e, "plain", Math.PI / 4);
       put(
-        x + 0.056 * Math.sin(tilt),
+        x,
         y,
-        s - 0.056 * Math.cos(tilt),
+        s,
         width,
         width,
         1,
         white,
         `stop${cars}`,
         Math.PI / 4,
-        tilt,
+        0,
         flat,
       );
     }
