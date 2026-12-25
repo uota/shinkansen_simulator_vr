@@ -1,46 +1,69 @@
 import { traffic } from "./traffic.js";
-import { crossing } from "./route.js";
-import { riverMaterial, bridge, hills } from "./landscape.js";
-import { drawSite } from "./business.js";
+import { crossing, onRoad } from "./route.js";
+import { riverMaterial, bridge, hills, plant } from "./landscape.js";
+import { drawBuilding } from "./buildings.js";
+import { asphalt, drawRoads, roadTraffic } from "./roads.js";
 import * as T from "three";
-import { trackwork } from "./track.js";
+import { trackwork, stagger } from "./track.js";
 import { boards, layout, routeOffset, numberBoard } from "./stations.js";
 import { height, tunnel, tunnels } from "./train.js";
-import {
-  X,
-  yaw,
-  randomSource,
-  district,
-  buildings,
-  businessSite,
-} from "./land.js";
-import { finishes } from "./surfaces.js";
+import { X, yaw, cant, randomSource, district, buildings } from "./land.js";
+import { wayside } from "./wayside.js";
+import { finishes, groundCover } from "./surfaces.js";
 import { atmosphere } from "./sky.js";
+import { lighting } from "./lighting.js";
+import { snowScene } from "./snow.js";
 const cube = new T.BoxGeometry(),
   flat = new T.PlaneGeometry();
-const roof = new T.CylinderGeometry(0.02, 0.71, 1, 4).rotateY(Math.PI / 4);
+// The adjoining arch segments overlap. Away from the portals, only the
+// inner (-Y) face of each segment can be seen from the tracks.
+const liningFace = new T.PlaneGeometry()
+  .rotateX(Math.PI / 2)
+  .translate(0, -0.5, 0);
 const round = new T.CylinderGeometry(0.44, 0.5, 1, 10);
-const barrel = new T.CylinderGeometry(
-  0.5,
-  0.5,
-  1,
-  18,
-  1,
-  false,
-  Math.PI / 2,
-  Math.PI,
-).rotateX(Math.PI / 2);
 const dummy = new T.Object3D();
 const green = 0x397451,
   white = 0xffffff,
   iron = 0x575b5b;
 const portal = (s) => tunnels.some((pair) => pair.includes(s));
-function section(start, mats) {
+// Scenery is built directly in world coordinates. A tile may span 670 m
+// across the fields but only 100 m along the track. Test the actual box in
+// both the driver's and the sun's frustum, including stereo camera arrays.
+function freezeTile(mesh, intersectsTile) {
+  mesh.matrixAutoUpdate = false;
+  mesh.matrixWorldAutoUpdate = false;
+  if (mesh.isInstancedMesh) mesh.computeBoundingBox();
+  else {
+    mesh.geometry.computeBoundingBox();
+    mesh.boundingBox = mesh.geometry.boundingBox;
+  }
+  mesh.boundingSphere = mesh.boundingBox.getBoundingSphere(new T.Sphere());
+  mesh.intersectsFrustum = intersectsTile;
+}
+function section(start, mats, train, intersectsTile) {
+  // A cross-section shares the same curve, elevation and grade across its
+  // rails, fasteners, walls and catenary. Discard this cache after building.
+  const samples = new Map();
+  function sample(s) {
+    if (!samples.has(s)) {
+      const a = yaw(s);
+      samples.set(s, {
+        a,
+        x: X(s),
+        y: height(s),
+        sin: Math.sin(a),
+        cos: Math.cos(a),
+        slope: Math.atan((height(s + 1) - height(s - 1)) / 2),
+      });
+    }
+    return samples.get(s);
+  }
   const rand = randomSource(start * 8191 + 812744);
   const batches = new Map();
   const river = crossing(start);
   const group = new T.Group();
   const inside = tunnel(start + 50);
+  const portalTile = portal(start) || portal(start + 100);
   let exterior = !inside;
   function put(
     x,
@@ -58,19 +81,14 @@ function section(start, mats) {
     pitch = 0,
     anchor = s,
   ) {
-    const a = yaw(anchor);
+    const p = sample(anchor);
     dummy.position.set(
-      X(anchor) + x * Math.cos(a) - (s - anchor) * Math.sin(a),
-      height(anchor) + y,
-      -anchor - x * Math.sin(a) - (s - anchor) * Math.cos(a),
+      p.x + x * p.cos - (s - anchor) * p.sin,
+      p.y + y,
+      -anchor - x * p.sin - (s - anchor) * p.cos,
     );
-    dummy.rotation.set(
-      level ? 0 : Math.atan((height(s + 1) - height(s - 1)) / 2),
-      a + turn,
-      roll,
-      "YXZ",
-    );
-    dummy.rotation.x += pitch;
+    const slope = level ? 0 : s === anchor ? p.slope : sample(s).slope;
+    dummy.rotation.set(slope + pitch, p.a + turn, roll, "YXZ");
     dummy.scale.set(w, h, d);
     dummy.updateMatrix();
     const key = (exterior ? "outside" : "bore") + finish + shape.id;
@@ -111,7 +129,7 @@ function section(start, mats) {
         -side * 1.05,
       );
       put(
-        x - side * 2.75,
+        x - side * 2.75 + stagger(s) * 0.5,
         5.11,
         s,
         1.24,
@@ -138,10 +156,10 @@ function section(start, mats) {
     }
   }
   function platform(x, side, s, i) {
-    put(x + side * 0.92, 0.49, s, 5.68, 1.55, 5.1, 0xb8b1a6, "concrete");
+    put(x + side * 0.92, 0.49, s, 5.68, 1.55, 5.1, 0xa2a39a, "concrete");
     put(x - side * 1.94, 0.73, s, 0.065, 0.76, 5.1, 0x454444);
     put(x - side * 1.74, 1.286, s, 0.235, 0.026, 5.09, 0xededde);
-    put(x - side * 1.24, 1.292, s, 0.34, 0.027, 5.09, 0xf8c04c);
+    put(x - side * 1.24, 1.292, s, 0.34, 0.027, 5.09, 0xd5ae59);
     for (let j = -2; j <= 2; j++)
       put(x - side * 1.24, 1.31, s + j, 0.34, 0.012, 0.024, 0xb28b44);
     put(x + side * 1.45, 5.41, s, 6.87, 0.18, 5.12, 0x777f82);
@@ -150,7 +168,7 @@ function section(start, mats) {
       put(x + side * (j - 1.41), 5.253, s, 0.117, 0.18, 5.11, 0x737778);
     put(x, 5.06, s, 0.27, 0.18, 4.45, 0x41454a);
     put(x, 4.945, s, 0.178, 0.068, 4.28, 0xfff8e8, "lit");
-    put(x + side * 3.65, 3.24, s, 0.24, 4.35, 5.1, 0x899ea5);
+    put(x + side * 3.65, 3.24, s, 0.24, 4.35, 5.1, 0x72888c);
     for (let a of [1.79, 2.58, 4.34])
       put(x + side * 3.65, a, s, 0.32, 0.09, 5.12, 0x4d5b64);
     for (let j = 0; j < 4; j++)
@@ -213,6 +231,8 @@ function section(start, mats) {
         0x77756d,
         "concrete",
         -a,
+        0,
+        portalTile ? cube : liningFace,
       );
       if (i % 20 === 0)
         put(
@@ -262,19 +282,7 @@ function section(start, mats) {
     ]) {
       put(x, y, s + 0.117, 0.19, 0.25, 0.089, iron);
       put(x, y, s + 0.056, width, width, 0.105, 0x191b1e, "plain", Math.PI / 4);
-      put(
-        x,
-        y,
-        s,
-        width,
-        width,
-        1,
-        white,
-        `stop${cars}`,
-        Math.PI / 4,
-        0,
-        flat,
-      );
+      put(x, y, s, width, width, 1, white, `stop${cars}`, Math.PI / 4, 0, flat);
     }
   }
   for (const { s, x, kind } of boards)
@@ -296,25 +304,38 @@ function section(start, mats) {
     const wide = spread > 0;
     put(2.15, -0.79, s, 11.6 + spread * 2, 1.39, 5.12, 0x777571, "concrete");
     put(2.15, -0.02, s, 0.37, 0.16, 5.1, 0x564d48);
-    trackwork(s, put);
+    trackwork(s, put, train);
     for (let side of [-1, 1]) {
       const x = 2.15 + side * (5.25 + spread);
       if (atPlatform) platform(x + side * 0.73, side, s, i);
       else if (!inside && !river) {
-        put(x, 0.68, s, 0.21, 1.73, 5.05, 0xc2c1bd, "concrete");
+        put(x, 0.68, s, 0.21, 1.73, 5.05, 0xa2a6a1, "concrete");
         put(x, 1.58, s, 0.32, 0.12, 5.08, 0xadadab);
         put(x - side * 0.28, 0.22, s, 0.67, 0.58, 5.05, 0x97948f, "concrete");
         put(x - side * 0.17, 0.99, s, 0.13, 0.071, 5.12, 0x514f4a);
         put(x, 0.8, s - 2.5, 0.31, 1.68, 0.122, 0x898c89);
-        if (districtType === "suburb" || districtType === "city") {
-          put(x, 2.086, s, 0.119, 0.92, 5.08, 0xb8c6c6);
+        if (
+          districtType === "city" ||
+          (districtType === "suburb" &&
+            (side === 1 || Math.floor(s / 350) % 2 === 0))
+        ) {
+          put(
+            x,
+            2.086,
+            s,
+            0.119,
+            0.92,
+            5.08,
+            Math.floor(s / 25) % 17 === 0 ? 0xd5dfe1 : 0xa3b0af,
+          );
           put(x, 2.57, s, 0.16, 0.056, 5.08, 0x737777);
           for (let z of [-2.5, 0])
             put(x, 2.08, s + z, 0.18, 1.08, 0.065, 0x757c7e);
         }
         put(x - side * 1.8, 7.61, s, 0.04, 0.04, 5.1, 0x383b3b);
       }
-      if (!inside && !river && i % 50 === 0) post(s, side, wide);
+      if (!inside && !river && !(s > 68345 && s < 68400) && i % 50 === 0)
+        post(s, side, wide);
     }
     if (inside) lining(s, i);
     else if (i % 50 === 0 && wide) {
@@ -338,6 +359,7 @@ function section(start, mats) {
     }
   }
 
+  wayside(start, put);
   if (river) bridge(start, river, put);
   if (!inside && !river) {
     const mid = start + 50,
@@ -356,10 +378,10 @@ function section(start, mats) {
         "concrete",
       );
     if (districtType === "hills") hills(start, group, mats.hills, put, rand);
-    const site = businessSite(start);
+    const parcels = buildings(start);
     for (let side of [-1, 1]) {
       const colors = [
-        0x9ab649, 0x91a541, 0x819d3b, 0xc5b15b, 0x6c903a, 0xbfc566, 0x976c42,
+        0x87906b, 0x939875, 0x778365, 0xada280, 0x677a60, 0xb1ac85, 0x8b7861,
       ];
       const farm = districtType === "plain";
       for (let j = 0; j < 6; j++) {
@@ -400,106 +422,26 @@ function section(start, mats) {
         put(cx - side * 24.72, -8.27, mid, 0.7, 0.28, 101, 0x686c42);
         put(cx - side * 24.06, -8.29, mid, 0.6, 0.08, 101, 0x7e9392, "water");
       }
-      put(2 + side * 18, -8.31, mid, 6, 0.25, 103, 0x706d69);
-      put(2 + side * 18, -8.169, mid, 0.1, 0.02, 103, 0xe2ded4);
-      const trees = wooded ? 0 : city ? 9 : districtType === "plain" ? 4 : 10;
+      if (wooded) continue;
+      const trees = city ? 11 : farm ? 5 : 15;
       for (let j = 0; j < trees; j++) {
-        const s = start + rand() * 100,
-          x =
-            2 +
-            side *
-              (wooded
-                ? 26 + rand() ** 2 * 136
-                : 24 + rand() * 5 + Math.floor(rand() * 3) * 40);
-        if (site && site.side === side && Math.abs(x - site.x) < site.w / 2 + 9)
+        const s = start + rand() * 100;
+        const x = 2.15 + side * (24 + rand() * 7 + Math.floor(rand() * 4) * 40);
+        if (onRoad(x, s, 6, 6) || (start === 64600 && side < 0 && x > -58))
           continue;
-        const h = 7 + rand() * (wooded ? 15 : 7);
-        for (let k = 0; k < 2; k++)
-          put(
-            x,
-            h / 2 - 8.69,
-            s,
-            h * (0.68 + rand() * 0.4),
-            h,
-            1,
-            [0x9fb893, 0x809470, 0xdfce95, 0xc6c587][j % 4],
-            "tree",
-            0,
-            (k - 0.5) * 1.55,
-            flat,
-            true,
-          );
+        if (
+          parcels.some(
+            (p) =>
+              Math.abs(x - p.x) < p.w / 2 + 3 &&
+              Math.abs(s - p.s) < p.d / 2 + 3,
+          )
+        )
+          continue;
+        plant(put, x, -8.52, s, districtType, rand);
       }
     }
-    for (const parcel of buildings(start)) {
-      const { s, x, w, d, city, levels, type } = parcel;
-      if (type === "depot" || type === "branch") {
-        drawSite(parcel, put);
-        continue;
-      }
-      const h = levels * 3.3,
-        ground = -8.52;
-      const wall = [0xddd7cb, 0xe6e4df, 0xd2bcad, 0xd2d4d7, 0xb6ac9e][
-        Math.floor(rand() * 5)
-      ];
-      const house = (
-        dx,
-        y,
-        z,
-        width,
-        high,
-        deep,
-        c,
-        finish = "plain",
-        shape = cube,
-      ) =>
-        put(
-          x + dx,
-          ground + y,
-          s + z,
-          width,
-          high,
-          deep,
-          c,
-          finish,
-          0,
-          0,
-          shape,
-          true,
-        );
-      if (type === "glasshouse") {
-        for (let dx of [-w / 4, w / 4]) {
-          house(dx, 1.03, 0, 7.38, 2.36, d, 0xc2d3cd, "poly");
-          house(dx, 2.2, 0, 7.48, 5.24, d, 0xe6eeee, "poly", barrel);
-          for (let k of [-1, 1]) {
-            house(dx, 1.49, k * d * 0.5, 2.1, 2.63, 0.13, 0x88a095);
-            house(dx, 2.91, k * d * 0.5, 2.42, 0.15, 0.21, iron);
-          }
-        }
-        continue;
-      }
-      house(0, h / 2, 0, w, h, d, wall, city ? "office" : "home");
-      if (city) {
-        house(0, h + 0.19, 0, w + 0.5, 0.41, d + 0.5, 0x787774);
-        house(1, h + 1.5, 1, w * 0.37, 2.98, d * 0.43, 0xbab6aa);
-        house(-2, h + 3.4, 1, 0.09, 6.8, 0.09, iron);
-        for (let i of [-1, 1])
-          for (let j of [-1, 1])
-            house((w / 2 - 0.26) * j, h / 2, (i * d) / 2, 0.76, h, 0.37, wall);
-      } else {
-        house(
-          0,
-          h + 1.32,
-          0,
-          w + 1.9,
-          2.68,
-          d + 1.9,
-          [0x4f575d, 0x40474b, 0x81554a][Math.floor(rand() * 3)],
-          "plain",
-          roof,
-        );
-      }
-    }
+    for (const parcel of parcels) drawBuilding(parcel, put);
+    drawRoads(start, group, mats.road, put);
   }
   exterior = true;
   for (const p of [start, start + 100])
@@ -590,6 +532,7 @@ function section(start, mats) {
         );
       }
     }
+  const tint = new T.Color();
   for (const { shape, finish, exterior, items } of batches.values()) {
     const mesh = new T.InstancedMesh(
       shape,
@@ -598,12 +541,19 @@ function section(start, mats) {
     );
     items.forEach(([m, c], j) => {
       mesh.setMatrixAt(j, m);
-      mesh.setColorAt(j, new T.Color(c));
+      mesh.setColorAt(j, tint.set(c));
     });
-    mesh.castShadow = ["plain", "office", "home", "concrete"].includes(finish);
+    // Sunlight cannot reach the interior of a long bore. Keep its geometry
+    // out of the sun's shadow pass except on tiles touching a portal.
+    mesh.castShadow =
+      (exterior || portalTile) &&
+      ["plain", "office", "home", "concrete"].includes(finish);
     mesh.receiveShadow = finish !== "tree";
     group.add(mesh);
   }
+  group.children.forEach((mesh) => freezeTile(mesh, intersectsTile));
+  group.matrixAutoUpdate = false;
+  group.matrixWorldAutoUpdate = false;
   return group;
 }
 // Measure daylight penetration in route coordinates, independently of
@@ -611,25 +561,31 @@ function section(start, mats) {
 const tunnelDepth = tunnels
   .map(([a, b]) => `depth = max(depth, min(s - ${a}.0, ${b}.0 - s));`)
   .join("\n");
-function shadeLining(shader, adaptation) {
+function shadeLining(shader, adaptation, railY, portalGlow) {
+  shader.uniforms.portalGlow = portalGlow;
   shader.uniforms.adaptation = adaptation;
+  shader.uniforms.railY = railY;
   shader.vertexShader =
-    "varying float inBore;\n" +
+    "varying vec2 bore; uniform float railY;\n" +
     shader.vertexShader.replace(
       "#include <project_vertex>",
       `#include <project_vertex>
-    float s = -(instanceMatrix * vec4(transformed,1.)).z;
+    vec3 routePos = (instanceMatrix * vec4(transformed,1.)).xyz;
+    float s = -routePos.z;
     float depth = 0.;
     ${tunnelDepth}
-    inBore = smoothstep(0.,42.,depth);`,
+    bore = vec2(smoothstep(0.,42.,depth),1.-smoothstep(2.,6.8,routePos.y-railY));`,
     );
   shader.fragmentShader =
-    "varying float inBore; uniform float adaptation;\n" +
+    "varying vec2 bore; uniform float adaptation,portalGlow;\n" +
     shader.fragmentShader.replace(
       "#include <opaque_fragment>",
       `
-    float nearLight = 1. - smoothstep(65.,260.,length(vViewPosition));
-    outgoingLight *= mix(1.,mix(.038,.20+.71*nearLight,adaptation),inBore);
+    float distanceToEye = length(vViewPosition);
+    float nearLight = bore.y * (1. - smoothstep(30.,155.,distanceToEye));
+    outgoingLight *= mix(1.,mix(.038,.055+.65*nearLight,adaptation),bore.x);
+    // The open mouth lights both the walls and the overhead equipment.
+    outgoingLight += diffuseColor.rgb * (1.-bore.x) * adaptation * portalGlow;
     #include <opaque_fragment>`,
     );
 }
@@ -660,28 +616,38 @@ function boreEnd(scene) {
 export function line(scene, rig) {
   const ahead = boreEnd(scene),
     behind = boreEnd(scene);
-  const adaptation = { value: 0 };
+  const adaptation = { value: 0 },
+    railY = { value: 0 },
+    portalGlow = { value: 0 };
   const chunks = new Map(),
     mats = finishes(),
-    tunnelFog = new T.Color(0x151a20);
+    portalLight = new T.Color(0xe3efec);
   const updateTraffic = traffic(scene);
+  const updateCars = roadTraffic(scene);
   mats.river = riverMaterial();
   mats.hills = new T.MeshStandardMaterial({
+    map: groundCover(),
     vertexColors: true,
     side: T.DoubleSide,
   });
+  mats.road = asphalt(mats.hills.map);
   // Keep daylight haze out of the tunnel even before the cab crosses the portal.
   mats.bore = Object.fromEntries(
     Object.entries(mats).map(([key, material]) => {
       const copy = material.clone();
       copy.fog = false;
       if (copy.isMeshStandardMaterial)
-        copy.onBeforeCompile = (shader) => shadeLining(shader, adaptation);
+        copy.onBeforeCompile = (shader) =>
+          shadeLining(shader, adaptation, railY, portalGlow);
       return [key, copy];
     }),
   );
+  const snowSceneUpdate = snowScene(rig, mats);
+  const ground = new T.Color(0x92918a),
+    snowBounce = new T.Color(0xc0ced9);
   const sky = atmosphere();
-  sky.renderOrder = -1;
+  // Shade the procedural sky only in pixels left uncovered by opaque geometry.
+  sky.renderOrder = 1;
   scene.add(sky);
   scene.fog = new T.FogExp2(0xc7d7df, 0.00194);
   const sun = new T.DirectionalLight(0xfff1d7, 2.36);
@@ -695,29 +661,106 @@ export function line(scene, rig) {
     far: 200,
   });
   sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.radius = 2.4;
   sun.shadow.bias = -0.00014;
   sun.shadow.normalBias = 0.022;
-  const fill = new T.HemisphereLight(0xdceafe, 0xbcaa91, 1.72);
+  const fill = new T.HemisphereLight(0xdceafe, 0x92918a, 1.72);
   scene.add(sun, sun.target, fill);
-  const beam = new T.SpotLight(0xfff5dc, 1900, 180, 0.57, 0.96, 1.46);
+  const beam = new T.SpotLight(0xf3efdb, 1900, 180, 0.57, 0.96, 1.46);
   beam.position.set(0, 1.7, -7);
-  beam.target.position.set(0.45, 1, -52);
+  beam.target.position.set(0.1, 0.3, -52);
   rig.add(beam, beam.target);
-  return (train) => {
+  // Snap the moving shadow camera in light space so a pole's shadow keeps
+  // the same texel alignment when the train advances across a tile boundary.
+  sun.shadow.camera.updateProjectionMatrix();
+  const texel =
+    (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
+  function sunDirection(offset) {
+    const right = new T.Vector3().crossVectors(sun.up, offset).normalize();
+    const up = new T.Vector3().crossVectors(offset, right).normalize();
+    // The sun has only two orientations. Cache the world-axis extents
+    // of its shadow volume relative to the moving target.
+    const c = sun.shadow.camera;
+    const bounds = new T.Box3(
+      new T.Vector3(c.left, c.bottom, -c.far),
+      new T.Vector3(c.right, c.top, -c.near),
+    ).applyMatrix4(
+      new T.Matrix4()
+        .lookAt(offset, new T.Vector3(), sun.up)
+        .setPosition(offset),
+    );
+    return { offset, axes: [right, up], bounds };
+  }
+  const daylight = sunDirection(new T.Vector3(-72, 83, -48));
+  const evening = sunDirection(new T.Vector3(-31, 18, -94));
+  const shadowBounds = new T.Box3();
+  function intersectsTile(frustum) {
+    // A wide strip can pass all six oblique shadow planes while lying
+    // entirely beyond the shadow camera along the track.
+    return (
+      (frustum !== sun.shadow.getFrustum() ||
+        shadowBounds.intersectsBox(this.boundingBox)) &&
+      frustum.intersectsBox(this.boundingBox)
+    );
+  }
+  let lastService, lastWindowLight;
+  return (train, dt, sameScene = false) => {
+    if (sameScene) {
+      snowSceneUpdate(train, dt);
+      return lastWindowLight;
+    }
+    if (lastService !== train.service) {
+      for (const g of chunks.values()) {
+        scene.remove(g);
+        g.children.forEach((m) =>
+          m.isInstancedMesh ? m.dispose() : m.geometry.dispose(),
+        );
+      }
+      chunks.clear();
+      lastService = train.service;
+    }
     updateTraffic(train);
+    updateCars(train);
     const dusk = train.weather === "dusk",
       rain = train.weather === "rain";
+    const night = train.weather === "night";
+    // Wet exterior surfaces absorb more diffuse light; the rail head keeps
+    // a narrow highlight. Tunnel lining uses its own dry material instances.
+    mats.concrete.color.setHex(rain ? 0xc1c7c5 : 0xffffff);
+    mats.slab.color.setHex(rain ? 0xb5bcb8 : 0xffffff);
+    mats.steel.roughness = rain ? 0.19 : 0.32;
+    // A narrow sky reflection keeps the polished running strip distinct
+    // from the oxidised webs under grazing light.
+    mats.steel.emissive.setHex(
+      night ? 0x080b10 : dusk ? 0x54392a : rain ? 0x414d50 : 0x4d585b,
+    );
+    mats.office.emissiveIntensity = night ? 1.1 : dusk ? 0.16 : 0;
+    mats.home.emissiveIntensity = night ? 0.92 : dusk ? 0.13 : 0;
+    mats.tree.color.setHex(
+      night ? 0x293247 : dusk ? 0xa09991 : rain ? 0xbac1b9 : 0xd3d5c9,
+    );
+    sky.material.uniforms.night.value = Number(night);
     sky.material.uniforms.dusk.value = Number(dusk);
     sky.material.uniforms.rain.value = Number(rain);
-    sun.color.setHex(dusk ? 0xff9955 : rain ? 0xc1d4e7 : 0xfff1d7);
-    fill.color.setHex(dusk ? 0xadb9e6 : rain ? 0xc3cfdb : 0xdceafe);
+    const snow = train.weather === "snow";
+    mats.road.color.setHex(rain ? 0x969fa2 : 0xffffff);
+    mats.road.roughness = rain ? 0.41 : 0.94;
+    sky.material.uniforms.snow.value = Number(snow);
+    const { profile, shade, glare, windowLight } = lighting(
+      train.weather,
+      train.s,
+    );
+    sun.color.setHex(profile.sun);
+    fill.color.setHex(profile.sky);
+    fill.groundColor.copy(ground);
+    if (snow) fill.groundColor.lerp(snowBounce, 1 - shade);
     const s = train.s,
       base = Math.floor(s / 100) * 100;
     ahead(base + 1200);
     behind(base - 300);
     for (let x = base - 300; x <= base + 1100; x += 100)
       if (!chunks.has(x)) {
-        let g = section(x, mats);
+        let g = section(x, mats, train, intersectsTile);
         scene.add(g);
         chunks.set(x, g);
       }
@@ -729,7 +772,7 @@ export function line(scene, rig) {
         );
         chunks.delete(x);
       }
-    const dx = routeOffset(s);
+    const dx = routeOffset(s, train);
     rig.position.set(
       X(s) + dx * Math.cos(yaw(s)),
       height(s),
@@ -737,37 +780,36 @@ export function line(scene, rig) {
     );
     rig.rotation.set(
       Math.atan((height(s + 1) - height(s - 1)) / 2),
-      yaw(s) - Math.atan(routeOffset(s + 0.5) - routeOffset(s - 0.5)),
-      T.MathUtils.clamp(
-        (yaw(s + 12) - yaw(s - 12)) * train.v ** 2 * 0.001,
-        -0.02618,
-        0.02618,
-      ),
+      yaw(s) -
+        Math.atan(routeOffset(s + 0.5, train) - routeOffset(s - 0.5, train)),
+      cant(s),
       "YXZ",
     );
     sky.position.copy(rig.position);
-    const focus = Math.floor((s + 30) / 5) * 5;
-    sun.target.position.set(X(focus), height(focus), -focus);
-    sun.position
-      .copy(sun.target.position)
-      .add(dusk ? new T.Vector3(-31, 18, -94) : new T.Vector3(-72, 83, -48));
-    const shade = tunnels.reduce(
-      (value, [a, b]) =>
-        Math.max(
-          value,
-          T.MathUtils.smoothstep(s, a - 11, a + 16) *
-            (1 - T.MathUtils.smoothstep(s, b - 31, b + 14)),
-        ),
-      0,
-    );
+    const focus = s + 30;
+    const target = sun.target.position.set(X(focus), height(focus), -focus);
+    const direction = dusk ? evening : daylight;
+    for (const axis of direction.axes) {
+      const distance = target.dot(axis);
+      target.addScaledVector(
+        axis,
+        Math.round(distance / texel) * texel - distance,
+      );
+    }
+    sun.position.copy(target).add(direction.offset);
+    shadowBounds.copy(direction.bounds).translate(target);
+    snowSceneUpdate(train, dt);
     adaptation.value = shade;
+    railY.value = rig.position.y;
     const blend = (outside, inside) => T.MathUtils.lerp(outside, inside, shade);
-    beam.intensity = blend(dusk ? 1210 : rain ? 720 : 70, 2720);
-    fill.intensity = blend(dusk ? 0.85 : rain ? 1.51 : 1.64, 0.41);
-    sun.intensity = blend(dusk ? 1.88 : rain ? 0.17 : 2.43, 0.03);
-    scene.fog.color
-      .setHex(dusk ? 0xc78976 : rain ? 0x9faeba : 0xc7d7df)
-      .lerp(tunnelFog, shade);
-    scene.fog.density = blend(rain ? 0.00385 : 0.00194, 0.00334);
+    beam.intensity = blend(profile.beam, 650);
+    fill.intensity = blend(profile.diffuse, 0.41);
+    sun.intensity = blend(profile.direct, 0.03);
+    scene.fog.color.setHex(profile.haze).lerp(portalLight, glare);
+    scene.fog.density = profile.density + glare * 0.009;
+    sky.material.uniforms.glare.value = glare;
+    portalGlow.value = profile.portal;
+    lastWindowLight = windowLight;
+    return windowLight;
   };
 }

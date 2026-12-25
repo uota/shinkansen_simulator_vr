@@ -10,15 +10,39 @@ import {
   throat,
 } from "./stations.js";
 import { pass, end, Train, timetable, pattern, grade } from "./train.js";
+import { maxPressure, pressureAngle, pressureDivisions } from "./pressure.js";
+
+test("BC and MR pointers stay on the printed 0 to 1 MPa arc", () => {
+  const tick = (i) => ((i / pressureDivisions - 0.5) * 4 * Math.PI) / 3;
+  for (const [mpa, i] of [
+    [0, 0],
+    [0.4, 20],
+    [0.5, 25],
+    [0.86, 43],
+    [0.88, 44],
+    [1, 50],
+  ])
+    assert.ok(Math.abs(pressureAngle(mpa) - tick(i)) < 1e-10);
+  assert.equal(pressureAngle(-0.01), pressureAngle(0));
+  assert.equal(pressureAngle(1.1), pressureAngle(maxPressure));
+  const t = new Train();
+  t.mr = 0.75;
+  for (let i = 0; i < 1500; i++) {
+    if (i < 4) t.control("apply");
+    t.step(0.01);
+    assert.ok(0 <= t.bc && t.bc <= maxPressure && t.mr <= maxPressure);
+  }
+  assert.ok(t.mr > 0.86 && t.mr <= 0.88);
+});
 import { X } from "./land.js";
 import { trackwork } from "./track.js";
-test("approach boards stand 3 km before both the through station and the final stop", () => {
+test("approach boards stand 3 km before all three station approaches", () => {
   assert.deepEqual(
     boards.filter((b) => b.kind === "approach").map((b) => b.s),
-    [28100, 59000],
+    [28100, 59000, 77000],
   );
 });
-test("31.1 + 30.9 km route, three straight four-track stations", () => {
+test("80 km route, four straight four-track stations", () => {
   assert.equal(pass, 31100);
   assert.equal(end - pass, 30900);
   for (const { center, stop } of stations) {
@@ -70,7 +94,8 @@ test("brake cylinder builds up, vents and responds to emergency; reservoir recha
   assert.ok(t.bc > 0 && t.bc < 0.23);
   for (let i = 0; i < 600; i++) t.step(0.01);
   assert.ok(t.bc < 0.001);
-  t.control("eb");
+  for (let i = 0; i < 8; i++) t.control("apply");
+  assert.ok(t.eb);
   t.step(0.01);
   assert.ok(t.bc > 0 && t.bc < 0.1);
   for (let i = 0; i < 300; i++) t.step(0.01);
@@ -82,7 +107,7 @@ test("brake cylinder builds up, vents and responds to emergency; reservoir recha
 test("stop targets line up with the cab side window", () => {
   assert.deepEqual(
     boards.filter((b) => b.kind === "stop").map((b) => b.s),
-    [0, pass + 125, end],
+    [0, pass + 125, end, 80000],
   );
 });
 test("a conservative run reaches the intermediate station with margin", () => {

@@ -1,21 +1,25 @@
 import { layout, separation, lead, turnoutLength } from "./stations.js";
+import { cant } from "./land.js";
+export const stagger = (s) =>
+  0.19 * (1 - 2 * Math.abs(((((s - 2.5) % 100) + 100) % 100) / 50 - 1));
 const gaugeCenter = 0.752;
 // A positive lateral coordinate always points toward the platform.
 // Short segments let the blades and the swing nose meet the selected running rail.
-export function trackwork(s, put) {
-  const { u, station, offset } = layout(s);
+export function trackwork(s, put, train) {
+  const { u, station, offset } = layout(s, train);
   const sign = station && s > station.center ? -1 : 1;
+  const bank = cant(s);
   const track = (x, y, z, w, h, d, c, material = "plain", slope = 0) => {
     put(
       x,
-      y,
+      y + (y < 1 ? Math.sin(bank) * (x - (x < 2.15 ? 0 : 4.3)) : 0),
       z,
       w,
       h,
       d * Math.hypot(1, slope) + 0.012,
       c,
       material,
-      0,
+      y < 1 ? bank : 0,
       -Math.atan(slope),
     );
   };
@@ -26,7 +30,17 @@ export function trackwork(s, put) {
   function wire(x, slope) {
     const sag = (d) => Math.sin(((d - 2.5) * Math.PI) / 50) ** 2 * 0.29;
     const drop = (sag(s + 2.5) + sag(s - 2.5)) / 2;
-    track(x, 5, s, 0.026, 0.026, 5, 0x2c3031, "plain", slope);
+    track(
+      x + stagger(s),
+      5,
+      s,
+      0.026,
+      0.026,
+      5,
+      0x2c3031,
+      "plain",
+      slope + (stagger(s + 2.5) - stagger(s - 2.5)) / 5,
+    );
     put(
       x,
       6.18 - drop,
@@ -42,7 +56,17 @@ export function trackwork(s, put) {
       false,
       Math.atan((sag(s - 2.5) - sag(s + 2.5)) / 5),
     );
-    put(x, 5.59 - drop * 0.5, s, 0.014, 1.2 - drop, 0.014, 0x464b4c);
+    put(
+      x + stagger(s) / 2,
+      5.59 - drop * 0.5,
+      s,
+      0.014,
+      1.2 - drop,
+      0.014,
+      0x464b4c,
+      "plain",
+      Math.atan(stagger(s) / (1.2 - drop)),
+    );
   }
   for (const side of [-1, 1]) {
     const center = side < 0 ? 0 : 4.3;
@@ -96,7 +120,8 @@ export function trackwork(s, put) {
         (side * sign * (separation(u + 2.5) - separation(u - 2.5))) / 5,
       );
     }
-    const diverging = station.stop && side === -1;
+    const diverging =
+      (train ? train.stopsAt(station.center) : station.stop) && side === -1;
     for (let n = 0; n < 5; n++) {
       const z = s + n - 2,
         at = u + sign * (z - s);
@@ -129,7 +154,10 @@ export function trackwork(s, put) {
           );
       }
     }
+    // Covered cable trough along the outside of the turnout and branches to each drive.
+    track(x(offset + 1.87), 0.055, s, 0.29, 0.18, 4.96, 0xb0ada3, "concrete");
     if ([2.5, 12.5, 52.5].includes(u)) {
+      put(center, 0.015, s - 0.39, 3.9, 0.047, 0.09, 0x333638);
       put(x(-1.52), 0.137, s, 0.53, 0.31, 1.04, 0x4a5257);
       put(x(-1.52), 0.313, s, 0.57, 0.053, 1.07, 0x989c98);
       for (const dz of [-0.18, 0.18])

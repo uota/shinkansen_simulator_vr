@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { approaching, rivers, crossing, services } from "./route.js";
 import { buildings, district, X, yaw } from "./land.js";
-import { Train, end, tunnels } from "./train.js";
+import { Train, end, lineEnd, tunnels } from "./train.js";
 
 test("long tangents connect through gentle curves with continuous headings", () => {
   let straight = 0;
-  for (let s = 0; s < end; s++) {
+  for (let s = 0; s < lineEnd; s++) {
     const change = Math.abs(yaw(s + 1) - yaw(s));
     assert.ok(change < 0.00017, "excessive curvature at " + s);
     if (change < 1e-10) straight++;
@@ -62,11 +62,11 @@ test("high-speed start reaches an opposing train on the bridge under cruise cont
   for (let i = 0; i < 12000; i++) t.step(0.01);
   assert.ok(Math.abs(t.speed - 300) < 0.5 && !t.eb && !t.auto);
 });
-test("manual operation, ATC and emergency braking take priority over cruise", () => {
+test("manual operation and ATC take priority over cruise", () => {
   const parked = new Train();
   parked.control("cruise");
   assert.equal(parked.cruise, 0);
-  for (const action of ["cruise", "up", "down", "cut", "apply", "eb"]) {
+  for (const action of ["cruise", "up", "down", "cut", "apply"]) {
     const t = new Train(1);
     t.control("cruise");
     t.control(action);

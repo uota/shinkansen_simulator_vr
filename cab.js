@@ -1,9 +1,11 @@
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { interior } from "./interior.js";
-import { surface, gradient, grain } from "./surfaces.js";
+import { surface, gradient, grain, contactShadow } from "./surfaces.js";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { pattern, grade, end, pass, timetable, clockText } from "./train.js";
+import { grade, clockText, emergencyNotch } from "./train.js";
+import { pressureAngle, pressureDivisions, maxPressure } from "./pressure.js";
+import { serviceNames } from "./service.js";
 export function cab(rig) {
   const black = 0x161b20,
     gray = 0x465057,
@@ -18,7 +20,14 @@ export function cab(rig) {
     return m;
   }
   function box(x, y, z, w, h, d, c, r = 0.01, parent) {
-    return mesh(new RoundedBoxGeometry(w, h, d, 2, r), c, x, y, z, parent);
+    // Screw slots and dial hands have no visible bevel. Preserve the finer
+    // curve on large rounded edges and the textured instrument surrounds.
+    const bevel = Math.min(r, w / 2, h / 2, d / 2);
+    const geometry =
+      bevel <= 0.001
+        ? new T.BoxGeometry(w, h, d)
+        : new RoundedBoxGeometry(w, h, d, bevel > 0.01 || c.map ? 2 : 1, bevel);
+    return mesh(geometry, c, x, y, z, parent);
   }
   function display(x, y, z, w, h, width = 768, parent) {
     const el = document.createElement("canvas");
@@ -57,23 +66,39 @@ export function cab(rig) {
     return node;
   }
   const panelStart = rig.children.length;
-  const metalMap = surface(512, 256, (g, f, w, h) => {
-    f(
-      gradient(g, 0, h, [
-        "#485056",
-        "#899195",
-        "#737c81",
-        "#636b6e",
-        "#43494d",
-      ]),
-      0,
-      0,
-      w,
-      h,
-    );
-    grain(g, 10);
-  });
-  const metal = new T.MeshStandardMaterial({ map: metalMap, roughness: 0.67 });
+  const panels = new Map();
+  function fascia(node, width, height) {
+    const map = surface(512, 256, (g, f, w, h) => {
+      f(
+        gradient(g, 0, h, [
+          "#39454d",
+          "#84939a",
+          "#747f84",
+          "#61696b",
+          "#353c40",
+        ]),
+        0,
+        0,
+        w,
+        h,
+      );
+      grain(g, 10);
+    });
+    // Coordinates used for the dial and the LCD shades are local to each panel.
+    const ctx = map.image.getContext("2d");
+    panels.set(node, (x, y, w, h, round = false) => {
+      contactShadow(
+        ctx,
+        (0.5 + x / width) * 512,
+        (0.5 - y / height) * 256,
+        (w / width) * 512,
+        (h / height) * 256,
+        10,
+        round ? 128 : 6,
+      );
+    });
+    return new T.MeshStandardMaterial({ map, roughness: 0.65 });
+  }
   box(-0.574, 2.692, -1.098, 0.18, 0.273, 0.156, 0x343b40, 0.015).rotation.y =
     0.34;
   box(0.38, 2.732, -1.164, 0.17, 0.36, 0.178, 0x343b40, 0.019).rotation.y =
@@ -83,12 +108,32 @@ export function cab(rig) {
   const right = group(0.541, 2.795, -0.921, -0.37, -0.29);
   const screw = 0x9a9a91;
   function peg(parent, x, y, z, r, c, len = 0.016) {
-    const k = mesh(new T.CylinderGeometry(r, r, len, 24), c, x, y, z, parent);
+    const k = mesh(
+      new T.CylinderGeometry(r, r, len, r < 0.01 ? 10 : 24),
+      c,
+      x,
+      y,
+      z,
+      parent,
+    );
     k.rotation.x = Math.PI / 2;
     return k;
   }
-  function sticker(node, x, y, z, w, h, title, bg = "#121719", fg = "#edeadf") {
+  const printed = [];
+  function sticker(
+    node,
+    x,
+    y,
+    z,
+    w,
+    h,
+    title,
+    bg = "#121719",
+    fg = "#edeadf",
+    lit = false,
+  ) {
     let d = display(x, y, z, w, h, Math.max(128, Math.round(4000 * w)), node);
+    if (!lit) printed.push(d.panel.material.color);
     const { width, height } = d.map.image;
     d.rect(0, 0, width, height, bg);
     d.write(
@@ -107,7 +152,7 @@ export function cab(rig) {
     [right, 0.566, 0.447],
   ]) {
     box(0, 0, -0.091, w + 0.014, h + 0.009, 0.176, black, 0.037, node);
-    box(0, 0, 0, w, h, 0.057, metal, 0.022, node);
+    box(0, 0, 0, w, h, 0.057, fascia(node, w, h), 0.022, node);
     box(0, h / 2, -0.036, w + 0.011, 0.029, 0.177, 0x30393f, 0.013, node);
     for (let j of [-1, 1])
       for (let k of [-1, 1]) {
@@ -134,6 +179,7 @@ export function cab(rig) {
       }
   }
   function lcd(node, x, y, w, h, depth = 0.085) {
+    panels.get(node)(x, y, w + 0.067, h + 0.05);
     box(x, y, 0.029, w + 0.051, h + 0.043, 0.031, 0x21272a, 0.014, node);
     box(x, y, 0.044, w + 0.027, h + 0.024, 0.017, 0x0b1014, 0.008, node);
     box(
@@ -170,7 +216,7 @@ export function cab(rig) {
     );
   }
   const aux = group(0.897, 2.795, -0.687, -0.86, -0.29);
-  box(0, 0, -0.042, 0.482, 0.445, 0.14, metal, 0.018, aux);
+  box(0, 0, -0.042, 0.482, 0.445, 0.14, fascia(aux, 0.482, 0.445), 0.018, aux);
   right.scale.x = 0.825;
   aux.scale.x = 0.87;
   const systems = lcd(aux, 0, 0.013, 0.357, 0.263, 0.06);
@@ -188,7 +234,7 @@ export function cab(rig) {
     "#b8d9ce",
     "#143735",
   );
-  sticker(
+  const doorLamp = sticker(
     centre,
     0.359,
     0.128,
@@ -198,6 +244,7 @@ export function cab(rig) {
     "戸　閉",
     "#f4ad59",
     "#4c3026",
+    true,
   );
   sticker(right, -0.122, -0.164, 0.03, 0.163, 0.018, "車 両 情 報 装 置");
   for (let i = 0; i < 7; i++) {
@@ -235,27 +282,33 @@ export function cab(rig) {
   }
   // Pocket watch and brake pressure dial share the same graduated face.
   function instrument(node, x, y, r, watch) {
+    panels.get(node)(x, y, r * 2.4, r * 2.4, true);
     peg(node, x, y, 0.045, r * 1.21, 0x191e21, 0.035);
     peg(node, x, y, 0.064, r * 1.1, screw, 0.01);
     const face = display(x, y, 0.071, r * 2, r * 2, 384, node);
+    printed.push(face.panel.material.color);
     const c = face.map.image.getContext("2d");
     face.panel.material.transparent = true;
-    c.fillStyle = watch ? "#eae7d5" : "#b9d6be";
+    const dial = c.createRadialGradient(217, 230, 52, 192, 192, 192);
+    dial.addColorStop(0, watch ? "#e6e6d9" : "#accfa7");
+    dial.addColorStop(0.78, watch ? "#c3c7b4" : "#87b597");
+    dial.addColorStop(1, watch ? "#696b61" : "#446655");
+    c.fillStyle = dial;
     c.beginPath();
     c.arc(192, 192, 191, 0, 7);
     c.fill();
-    for (let i = 0; i < 60; i++) {
-      const a = (i * Math.PI) / 30;
-      if (!watch && i > 20 && i < 40) continue;
+    for (let i = 0; i <= (watch ? 59 : pressureDivisions); i++) {
+      const pressure = (i * maxPressure) / pressureDivisions;
+      const a = watch ? (i * Math.PI) / 30 : pressureAngle(pressure);
       c.fillStyle = "#141b1e";
       c.save();
       c.translate(192, 192);
       c.rotate(a);
-      c.fillRect(-2, -181, i % 5 ? 3 : 6, i % 5 ? 10 : 23);
+      c.fillRect(i % 5 ? -1.5 : -3, -181, i % 5 ? 3 : 6, i % 5 ? 10 : 23);
       c.restore();
       if (i % 5 === 0)
         face.write(
-          watch ? i / 5 || 12 : (((i + 20) % 60) / 50).toFixed(1),
+          watch ? i / 5 || 12 : pressure.toFixed(1),
           192 + 127 * Math.sin(a),
           204 - 127 * Math.cos(a),
           watch ? 35 : 28,
@@ -263,14 +316,12 @@ export function cab(rig) {
           "center",
         );
     }
-    face.write(
-      watch ? "QUARTZ" : "BC／MR　MPa",
-      192,
-      253,
-      20,
-      "#363b32",
-      "center",
-    );
+    if (watch) face.write("QUARTZ", 192, 253, 20, "#363b32", "center");
+    else {
+      face.write("BC", 162, 264, 24, "#a62919", "center");
+      face.write("MR", 222, 264, 24, "#151d20", "center");
+      face.write("MPa", 192, 296, 23, "#26342d", "center");
+    }
     const hands = [];
     for (let i = 0; i < 2; i++) {
       let hand = new T.Group();
@@ -281,7 +332,7 @@ export function cab(rig) {
         r * 0.328,
         0,
         0.003,
-        r * (i ? 0.96 : 0.69),
+        r * (watch ? (i ? 0.96 : 0.69) : i ? 1.06 : 1),
         0.001,
         !i && !watch ? 0xb72914 : 0x151d20,
         0,
@@ -294,6 +345,7 @@ export function cab(rig) {
   }
   const clock = instrument(centre, 0.352, -0.004, 0.04, true);
   const pressure = instrument(left, 0.085, -0.022, 0.077, false);
+  panels.get(left)(-0.094, 0.039, 0.124, 0.124, true);
   peg(left, -0.094, 0.039, 0.042, 0.062, 0x989e9d);
   peg(left, -0.094, 0.039, 0.056, 0.054, 0x242a2d);
   for (let i = -4; i <= 4; i++)
@@ -331,12 +383,14 @@ export function cab(rig) {
     0,
   );
   const sheet = display(0, 2.572, -0.638, 0.392, 0.27, 640);
+  printed.push(sheet.panel.material.color);
+  const dayPaper = new T.Color(0xf5f7f5);
   sheet.panel.rotation.x = -Math.PI / 2;
   box(0, 2.56, -0.638, 0.42, 0.022, 0.297, black);
   const handles = [];
   for (let j of [-1, 1]) {
     let x = 0.36 * j;
-    const count = j < 0 ? 7 : 13;
+    const count = j < 0 ? emergencyNotch : 13;
     box(x, 2.576, -0.586, 0.22, 0.052, 0.335, 0x26292b, 0.022);
     for (const dx of [-0.089, 0.089])
       for (const dz of [-0.133, 0.133]) {
@@ -415,6 +469,14 @@ export function cab(rig) {
       g.font = "bold 42px sans-serif";
       for (let i = 0; i <= count; i++) {
         const a = 736 - (i * 704) / count;
+        if (j < 0 && i === emergencyNotch) {
+          f("#a62920", 0, 0, 76, h);
+          g.fillStyle = "#fff8e9";
+          g.font = "bold 34px sans-serif";
+          g.fillText("非常", 37, 58);
+          f("#fff8e9", a, 70, 4, 25);
+          continue;
+        }
         g.fillText(i, a, 59);
         f("#141c20", a, 70, 4, 25);
       }
@@ -499,13 +561,11 @@ export function cab(rig) {
   }
   const buttons = [];
   for (let [x, name, key] of [
-    [-0.59, "非常", "eb"],
     [0.59, "復帰", "reset"],
     [0.59, "定速", "cruise"],
   ]) {
     const z = key === "cruise" ? -0.419 : -0.58;
-    const color =
-      key === "eb" ? 0xc52a16 : key === "cruise" ? 0x1c569f : 0x0a745b;
+    const color = key === "cruise" ? 0x1c569f : 0x0a745b;
     box(x, 2.556, z, 0.123, 0.012, 0.126, 0x393d40, 0.005);
     box(x, 2.563, z, 0.116, 0.006, 0.119, 0x92928d, 0.003);
     for (let i of [-1, 1])
@@ -538,6 +598,7 @@ export function cab(rig) {
     button.userData.key = key;
     buttons.push(button);
     const label = display(x, 2.5675, z + 0.047, 0.066, 0.021, 240);
+    printed.push(label.panel.material.color);
     label.panel.rotation.x = -Math.PI / 2;
     label.rect(0, 0, 240, 80, "#191d1e");
     label.write(name, 120, 58, 53, "#f4f1e8", "center");
@@ -556,14 +617,71 @@ export function cab(rig) {
     red = "#ff7856",
     white = "#f3f9ff",
     bg = "#09131b";
+  // A CanvasTexture upload also rebuilds its mipmaps. The status screens
+  // change much less often than the speed or the distance to the next stop.
+  function refreshSystems(t) {
+    const mr = Math.round(t.mr * 1000);
+    const bc = Math.round(t.bc * 1000);
+    const key = [t.doorsOpen, t.speed > 0, mr, bc].join("/");
+    if (systems.printed === key) return;
+    systems.printed = key;
+    systems.rect(0, 0, 768, 570, "#10182a");
+    systems.rect(0, 0, 768, 68, "#24498e");
+    systems.write("車両状態　　10両編成", 26, 48, 36);
+    for (let j = 0; j < 10; j++) {
+      systems.rect(27 + j * 72, 145, 66, 68, "#bec9d8");
+      systems.write(String(10 - j), 60 + j * 72, 192, 31, "#101429", "center");
+      systems.rect(27 + j * 72, 220, 66, 12, t.doorsOpen ? yellow : mint);
+    }
+    systems.write(
+      (t.doorsOpen ? "戸開　　" : "戸閉　　") +
+        (t.speed > 0 ? "走行中" : "停止中") +
+        "　　　　DS-ATC",
+      28,
+      309,
+      36,
+      mint,
+    );
+    systems.write("元空気だめ圧　" + mr + " kPa", 28, 405, 38);
+    systems.write("ブレーキ圧　　" + bc + " kPa", 28, 490, 38);
+    systems.map.needsUpdate = true;
+  }
+  function refreshGauge(t) {
+    const braking = !t.eb && !!(t.auto || t.b);
+    const key = [t.doorsOpen, braking, t.eb].join("/");
+    if (gauge.printed === key) return;
+    gauge.printed = key;
+    gauge.rect(0, 0, 250, 450, bg);
+    ["電源", t.doorsOpen ? "戸開" : "戸閉", "ATC", "常用", "非常"].forEach(
+      (v, i) =>
+        gauge.write(
+          v,
+          125,
+          63 + i * 77,
+          39,
+          i === 1 && t.doorsOpen
+            ? yellow
+            : i < 3
+              ? mint
+              : i === 3 && braking
+                ? yellow
+                : i === 4 && t.eb
+                  ? red
+                  : "#39494c",
+          "center",
+        ),
+    );
+    gauge.map.needsUpdate = true;
+  }
   function refresh(t) {
-    buttons.forEach((button, i) => {
+    doorLamp.panel.material.color.setScalar(t.doorsOpen ? 0.08 : 1);
+    buttons.forEach((button) => {
       const pressed =
-        i === 0 ? t.eb : i === 2 ? !!t.cruise : t.time < t.resetUntil;
+        button.userData.key === "cruise" ? !!t.cruise : t.time < t.resetUntil;
       button.position.y = pressed ? 2.694 : 2.703;
       button.material.emissiveIntensity = pressed ? 0.76 : 0.05;
     });
-    let { cap, target, point } = pattern(t.s),
+    let { cap, target, point } = t.supervision(t.s),
       warn = t.auto || t.eb;
     const { write: w, rect: r } = main;
     r(0, 0, 768, 420, bg);
@@ -588,7 +706,13 @@ export function cab(rig) {
     r(42 + cap * 1.88, 126, 7, 88, yellow);
     w(Math.round(t.speed), 385, 314, 101, white, "center");
     w("km/h", 485, 309, 29);
-    w(t.eb ? "非常" : "B " + t.b, 35, 306, 47, t.b ? yellow : white);
+    w(
+      t.eb ? "非常" : "B " + t.b,
+      35,
+      306,
+      47,
+      t.eb ? red : t.b ? yellow : white,
+    );
     w("P " + t.p, 730, 306, 47, mint, "right");
     w(
       "次の速度制限   " +
@@ -602,60 +726,42 @@ export function cab(rig) {
       white,
       "center",
     );
-    const before = t.s < pass;
-    systems.rect(0, 0, 768, 570, "#10182a");
-    systems.rect(0, 0, 768, 68, "#24498e");
-    systems.write("車両状態　　10両編成", 26, 48, 36);
-    for (let j = 0; j < 10; j++) {
-      systems.rect(27 + j * 72, 145, 66, 68, "#bec9d8");
-      systems.write(String(10 - j), 60 + j * 72, 192, 31, "#101429", "center");
-      systems.rect(27 + j * 72, 220, 66, 12, mint);
-    }
-    systems.write(
-      "戸閉　　" + (t.speed > 0 ? "走行中" : "停止中") + "　　　　DS-ATC",
-      28,
-      309,
-      36,
-      mint,
-    );
-    systems.write(
-      "元空気だめ圧　" + Math.round(t.mr * 1000) + " kPa",
-      28,
-      405,
-      38,
-    );
-    systems.write(
-      "ブレーキ圧　　" + Math.round(t.bc * 1000) + " kPa",
-      28,
-      490,
-      38,
-    );
-    systems.map.needsUpdate = true;
+    const call = t.call;
+    refreshSystems(t);
+    refreshGauge(t);
     side.rect(0, 0, 600, 410, bg);
     side.write("現在時刻", 24, 53, 29, mint);
     side.write(clockText(t.now), 571, 56, 51, white, "right");
     side.rect(22, 77, 556, 2, "#49707b");
-    side.write(before ? "中間駅 通過まで" : "終着駅 停止まで", 22, 129, 29);
+    side.write(call.name + (call.stop ? " 停車" : " 通過"), 22, 129, 29);
     side.write(
-      ((before ? pass : end) - t.s).toFixed(1) + " m",
+      Math.max(0, call.s - t.s).toFixed(1) + " m",
       575,
       138,
       45,
       yellow,
       "right",
     );
-    for (const [i, label, planned, actual] of [
-      [0, "通過", timetable.through, t.passedAt],
-      [1, "到着", timetable.arrival, t.arrivedAt],
-    ]) {
-      const y = 211 + i * 67;
-      side.write(label + "予定", 23, y, 29);
-      side.write(clockText(planned), 173, y, 36, white);
-      if (actual !== null)
-        side.write("実 " + clockText(actual), 574, y, 26, mint, "right");
-      else if (i === 0 && !before)
-        side.write("通過済", 574, y, 26, mint, "right");
+    const rows = [[call.stop ? "到着" : "通過", call.due, call.actual]];
+    if (call.depart !== null) rows.push(["発車", call.depart, call.left]);
+    else if (t.calls[t.callIndex + 1]) {
+      const next = t.calls[t.callIndex + 1];
+      rows.push([next.name + (next.stop ? "着" : "通"), next.due, next.actual]);
     }
+    rows.forEach(([label, planned, actual], i) => {
+      const y = 211 + i * 67;
+      side.write(label, 23, y, 29);
+      side.write(clockText(t.originTime + planned), 173, y, 36, white);
+      if (actual !== null)
+        side.write(
+          "実 " + clockText(t.originTime + actual),
+          574,
+          y,
+          26,
+          mint,
+          "right",
+        );
+    });
     side.rect(22, 305, 556, 2, "#49707b");
     side.write("勾配 " + grade(t.s).toFixed(1) + " ‰", 24, 358, 26);
     side.write(
@@ -666,86 +772,104 @@ export function cab(rig) {
       white,
       "right",
     );
-    gauge.rect(0, 0, 250, 450, bg);
-    ["電源", "戸閉", "ATC", "常用", "非常"].forEach((v, i) =>
-      gauge.write(
-        v,
-        125,
-        63 + i * 77,
-        39,
-        i < 3
-          ? mint
-          : i === 3 && (t.auto || t.b)
-            ? yellow
-            : i === 4 && t.eb
-              ? red
-              : "#39494c",
-        "center",
-      ),
-    );
-    if (!sheet.printed) {
+    const sheetKey = t.service + t.originTime;
+    if (sheet.printed !== sheetKey) {
       sheet.rect(0, 0, 640, 440, "#e9ebdd");
       [
-        "運転時刻表　　北行　　10両",
-        "発　駅　　 0.0 km　09:20:00 発",
-        `中間駅　　31.1 km　${clockText(timetable.through)} 通`,
-        `終着駅　　62.0 km　${clockText(timetable.arrival)} 着`,
-        "本線最高　320 km/h",
-        "終着分岐　 75 km/h　11番線",
-        "左　ブレーキ　　　右　力行",
+        "運転時刻表　" + serviceNames[t.service] + "　北行",
+        "発駅　　　" + clockText(t.originTime) + " 発",
+        ...t.calls.flatMap((c) => {
+          const times = [
+            c.name +
+              "　　　" +
+              clockText(t.originTime + c.due) +
+              (c.stop ? " 着" : " 通"),
+          ];
+          if (c.depart !== null)
+            times.push(
+              "　　　　　" + clockText(t.originTime + c.depart) + " 発",
+            );
+          return times;
+        }),
       ].forEach((v, i) => {
         sheet.write(v, 36, 52 + i * 58, 31, "#203643");
         sheet.rect(26, 63 + i * 58, 586, 2, "#7b958d");
       });
-      sheet.printed = true;
+      sheet.printed = sheetKey;
       sheet.map.needsUpdate = true;
     }
-    for (let d of [main, side, gauge]) d.map.needsUpdate = true;
+    main.map.needsUpdate = true;
+    side.map.needsUpdate = true;
     const seconds = t.now;
     clock[0].rotation.z = (-seconds * Math.PI) / 21600;
     clock[1].rotation.z = (-seconds * Math.PI) / 1800;
-    pressure[1].rotation.z = ((0.4 - t.mr) * Math.PI * 5) / 3;
-    pressure[0].rotation.z = ((0.4 - t.bc) * Math.PI * 5) / 3;
-    handles[0].rotation.x = -0.57 + (t.b * 1.14) / 7;
+    // A rotation about the face's positive Z axis is counter-clockwise.
+    pressure[1].rotation.z = -pressureAngle(t.mr);
+    pressure[0].rotation.z = -pressureAngle(t.bc);
+    handles[0].rotation.x = -0.57 + (t.b * 1.14) / emergencyNotch;
     handles[1].rotation.x = -0.57 + (t.p * 1.14) / 13;
   }
-  // Combine fixed trim in cab coordinates. Keep all moving and pickable
-  // meshes separate for the VR raycaster and for instrument updates.
+  // Merge trim by material and pivot. Keeping each handle as the parent of
+  // its single mesh preserves picking and rotation for both pointer and VR.
   for (const part of rig.children.slice(panelStart)) part.position.y += 0.105;
-  const movable = new Set([...clock, ...pressure, ...handles, ...buttons]);
-  const pieces = [];
+  const movable = new Set([...clock, ...pressure, ...buttons]);
+  const batches = new Map();
   rig.updateMatrixWorld(true);
-  const inverse = rig.matrixWorld.clone().invert();
   rig.traverse((m) => {
     if (
       !m.isMesh ||
       !m.material.isMeshStandardMaterial ||
       m.material.map ||
-      m.material.side !== T.FrontSide
+      movable.has(m) ||
+      movable.has(m.parent)
     )
       return;
-    if (m.parent.userData.wiper || movable.has(m) || movable.has(m.parent))
-      return;
-    pieces.push(m);
+    const parent =
+      m.parent.userData.wiper || handles.includes(m.parent) ? m.parent : rig;
+    const { side, roughness } = m.material;
+    const key = [parent.id, side, roughness].join("/");
+    if (!batches.has(key))
+      batches.set(key, { parent, side, roughness, pieces: [] });
+    batches.get(key).pieces.push(m);
   });
-  const shapes = pieces.map((m) => {
-    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-    g.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse, m.matrixWorld));
-    const colors = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < colors.length; i += 3)
-      m.material.color.toArray(colors, i);
-    g.setAttribute("color", new T.BufferAttribute(colors, 3));
-    m.removeFromParent();
-    m.geometry.dispose();
-    m.material.dispose();
-    return g;
-  });
-  mesh(
-    mergeGeometries(shapes),
-    new T.MeshStandardMaterial({ vertexColors: true }),
-    0,
-    0,
-    0,
-  );
-  return { refresh, buttons, handles, weather };
+  for (const { parent, side, roughness, pieces } of batches.values()) {
+    if (pieces.length === 1) continue;
+    const inverse = parent.matrixWorld.clone().invert();
+    const shapes = pieces.map((m) => {
+      const g = m.geometry.index
+        ? m.geometry.toNonIndexed()
+        : m.geometry.clone();
+      g.deleteAttribute("uv");
+      g.applyMatrix4(new T.Matrix4().multiplyMatrices(inverse, m.matrixWorld));
+      const colors = new Float32Array(g.attributes.position.count * 3);
+      for (let i = 0; i < colors.length; i += 3)
+        m.material.color.toArray(colors, i);
+      g.setAttribute("color", new T.BufferAttribute(colors, 3));
+      m.removeFromParent();
+      m.geometry.dispose();
+      m.material.dispose();
+      return g;
+    });
+    mesh(
+      mergeGeometries(shapes),
+      new T.MeshStandardMaterial({ vertexColors: true, side, roughness }),
+      0,
+      0,
+      0,
+      parent,
+    );
+  }
+  return {
+    refresh,
+    buttons,
+    handles,
+    weather(train, dt, windowLight) {
+      const animating = weather(train, dt, windowLight);
+      // Paper and paint respond to the window light. LCDs and indicator
+      // lamps are backlit, so their brightness remains independent.
+      for (const color of printed)
+        color.setRGB(0.34, 0.305, 0.26).lerp(dayPaper, windowLight);
+      return animating;
+    },
+  };
 }

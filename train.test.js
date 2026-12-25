@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Train, pattern, end } from "./train.js";
+import { Train, pattern, end, emergencyNotch } from "./train.js";
 function run(t, seconds) {
   for (let i = 0; i < seconds * 100; i++) t.step(0.01);
 }
@@ -11,6 +11,8 @@ test("brake interlock and launch acceleration", () => {
   for (let i = 0; i < 4; i++) t.control("release");
   for (let i = 0; i < 13; i++) t.control("up");
   run(t, 2);
+  assert.ok(t.a > 0 && t.bc > 0 && t.a * 3.6 < 1.71);
+  run(t, 4);
   assert.ok(Math.abs(t.a * 3.6 - 1.71) < 0.01);
   t.control("apply");
   assert.equal(t.p, 0);
@@ -26,15 +28,46 @@ test("ATC speed supervision and traction reset", () => {
   t.control("cut");
   assert.ok(!t.block);
 });
-test("emergency requires stop and brake", () => {
-  let t = new Train(1);
-  t.control("eb");
+test("the notch beyond B7 latches emergency until a stopped reset to B7", () => {
+  const t = new Train(1);
+  t.control("cruise");
+  for (let i = 1; i <= 7; i++) {
+    t.control("apply");
+    assert.equal(t.b, i);
+    assert.ok(!t.eb);
+  }
+  assert.equal(t.cruise, 0);
+  t.control("apply");
+  assert.equal(t.b, emergencyNotch);
+  assert.equal(t.status, "非常制動");
+  t.control("apply");
+  t.control("release");
+  t.control("up");
   t.control("reset");
   assert.ok(t.eb);
+  assert.equal(t.b, emergencyNotch);
+  assert.equal(t.p, 0);
   run(t, 100);
   assert.equal(t.v, 0);
   t.control("reset");
   assert.ok(!t.eb);
+  assert.equal(t.b, 7);
+  t.control("release");
+  assert.equal(t.b, 6);
+});
+test("ATC emergency does not move the handle and requires a brake notch to reset", () => {
+  const t = new Train(1);
+  t.v = 331 / 3.6;
+  t.step(0.01);
+  assert.ok(t.eb);
+  assert.equal(t.b, 0);
+  run(t, 105);
+  t.control("reset");
+  assert.ok(t.eb);
+  t.control("apply");
+  t.control("reset");
+  assert.ok(!t.eb);
+  assert.equal(t.b, 1);
 });
 test("station approach tracks successive patterns", () => {
   let t = new Train(2),
@@ -59,8 +92,38 @@ test("complete route can reach line speed and stop", () => {
     t.step(0.01);
     peak = Math.max(peak, t.speed);
     assert.ok(!t.eb);
-    if (!t.v) break;
+    if (t.arrivedAt !== null) break;
   }
   assert.ok(peak >= 320 && peak < 321);
   assert.ok(Math.abs(t.s - end) < 1);
+});
+
+for (const service of ["local", "express"]) {
+  test(service + " completes the full 80 km with its scheduled calls", () => {
+    const train = new Train(0, service);
+    train.b = 0;
+    for (let i = 0; i < 210000 && train.arrivedAt === null; i++) {
+      if (train.block) train.control("cut");
+      if (!train.auto && train.speed < train.supervision(train.s).cap - 1)
+        train.control("up");
+      if (train.doorsOpen) assert.equal(train.p, 0);
+      train.step(0.01);
+      assert.ok(!train.eb);
+    }
+    assert.ok(train.arrivedAt && Math.abs(train.s - 80000) < 2);
+    for (const call of train.calls) {
+      assert.ok(call.actual > 0);
+      if (call.depart !== null)
+        assert.ok(call.left >= Math.max(call.depart, call.actual + 25));
+    }
+    assert.equal(train.stopsAt(31100), service === "local");
+    assert.equal(train.stopsAt(61875), service === "local");
+  });
+}
+test("preceding service releases occupied blocks as its rear clears", () => {
+  const t = new Train(0, "express");
+  t.time = 907;
+  assert.equal(t.supervision(60800).cap, 0);
+  t.time += 140;
+  assert.ok(t.supervision(60800).cap > 150);
 });

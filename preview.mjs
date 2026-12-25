@@ -69,16 +69,14 @@ try {
   await page.waitForSelector("output:not(:empty)", { timeout: 10000 });
   if (custom)
     await page.evaluate((shots) => {
-      for (let i = 5; i < 5 + shots.length; i++)
+      for (let i = 0; i < shots.length; i++)
         document
           .querySelector("select")
           .add(
-            new Option(
-              shots[i - 5] === 30980 ? "中間駅　通過" : shots[i - 5] + " m",
-            ),
+            new Option(shots[i] === 30980 ? "中間駅　通過" : shots[i] + " m"),
           );
     }, shots);
-  for (let n of custom ? shots.map((_, i) => i + 5) : [0, 1, 3, 4, 2]) {
+  for (let n of custom ? shots.map((_, i) => i + 7) : [0, 1, 3, 4, 2]) {
     await page.selectOption("#start", { index: n });
     if (scenic) {
       await page.selectOption(
@@ -160,6 +158,25 @@ try {
     });
     if (scenic) await page.keyboard.press("KeyH");
   }
+  if (!custom && !demo) {
+    await page.selectOption("#service", "local");
+    await page.selectOption("#start", { index: 5 });
+    await page.selectOption("#weather", "night");
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: ".preview-night-extension.jpg" });
+    await page.selectOption("#service", "short");
+    assert.equal(
+      await page.locator("#start").evaluate((s) => s.selectedIndex),
+      0,
+    );
+    await page.selectOption("#weather", "rain");
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: ".preview-wiper.jpg" });
+    await page.selectOption("#weather", "snow");
+    await page.waitForTimeout(550);
+    await page.screenshot({ path: ".preview-snow-station.jpg" });
+    await page.selectOption("#weather", "day");
+  }
   if (demo) {
     await page.setViewportSize({ width: 1600, height: 960 });
     await page.selectOption("#start", { index: 1 });
@@ -207,16 +224,48 @@ try {
     }
     await page.keyboard.press("KeyH");
   }
+  await page.selectOption("#start", { index: 0 });
+  await page.click("#restart");
+  await page.waitForFunction(
+    () => document.querySelector("output").textContent === "B4 · P0",
+  );
   await page.keyboard.press("KeyP");
   await page.waitForSelector("#pause:has-text('再開')");
   const prior = await page.locator("output").textContent();
-  await page.keyboard.press("Space");
+  await page.keyboard.press("KeyA");
   await page.waitForTimeout(230);
   assert.equal(await page.locator("output").textContent(), prior);
   await page.keyboard.press("KeyP");
+  assert.equal(await page.locator('[data-key="eb"]').count(), 0);
   await page.keyboard.press("Space");
-  await page.waitForTimeout(400);
-  assert.equal(await page.locator("output").textContent(), "B7 · P0");
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator("output").textContent(), prior);
+  for (const state of ["B5", "B6", "B7", "非常"]) {
+    await page.keyboard.press("KeyA");
+    await page.waitForFunction(
+      (s) => document.querySelector("output").textContent === s + " · P0",
+      state,
+    );
+  }
+  await page.keyboard.press("KeyR");
+  await page.waitForFunction(
+    () => document.querySelector("output").textContent === "B7 · P0",
+  );
+  await page.setViewportSize({ width: 1100, height: 660 });
+  for (let i = 0; i < 7; i++) await page.keyboard.press("KeyZ");
+  await page.waitForFunction(
+    () => document.querySelector("output").textContent === "B0 · P0",
+  );
+  await page.mouse.move(303, 485);
+  await page.mouse.down();
+  await page.mouse.move(303, 592, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForFunction(
+    () => document.querySelector("output").textContent === "非常 · P0",
+    null,
+    { timeout: 4000 },
+  );
+  await page.screenshot({ path: ".preview-brake.jpg" });
   const audio = await page.evaluate(async () => {
     const { createEngine } = await import("/sound.js");
     const { Train } = await import("/train.js");

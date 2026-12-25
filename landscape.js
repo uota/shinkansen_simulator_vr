@@ -128,11 +128,26 @@ export function bridge(start, river, put) {
       put(x - side * 0.84, y, mid, 0.074, 0.07, 100.8, 0x737e7d);
   }
 }
+const portals = tunnels.flat();
 function hillHeight(x, s) {
   const d = Math.abs(x);
-  const portal = Math.min(...tunnels.flat().map((p) => Math.abs(p - s)));
-  const ramp = T.MathUtils.smoothstep(d, 9, 74);
+  let portal = Infinity;
+  for (const p of portals) portal = Math.min(portal, Math.abs(p - s));
   const strength = 1 - T.MathUtils.smoothstep(portal, 800, 1590);
+  if (s >= 65000 && s <= 68400) {
+    // A single continuous bank rises from the drain to the tree line. Each
+    // neighbouring tile evaluates the identical section at its shared edge.
+    const depth = Math.min(1, (s - 65000) / 650, (68400 - s) / 150);
+    const crest = depth * (6.1 + 0.48 * Math.sin(s * 0.028));
+    return (
+      -0.16 +
+      crest * T.MathUtils.smoothstep(d, 6.5, 22) +
+      T.MathUtils.smoothstep(d, 22, 80) *
+        strength *
+        (17 + 8 * Math.sin(s * 0.006 + x * 0.032))
+    );
+  }
+  const ramp = T.MathUtils.smoothstep(d, 9, 74);
   return (
     -8.5 +
     ramp *
@@ -146,8 +161,12 @@ function hillHeight(x, s) {
 export function hills(start, group, material, put, rand) {
   const verts = [],
     colors = [],
+    uv = [],
     idx = [];
-  const cols = [9, 15, 22, 31, 43, 55, 68, 90, 130, 180, 240, 320];
+  const cutting = start >= 65000 && start < 68400;
+  const cols = cutting
+    ? [5.6, 7, 11, 16, 22, 32, 48, 68, 110, 170, 240, 320]
+    : [9, 15, 22, 31, 43, 55, 68, 90, 130, 180, 240, 320];
   for (let side of [-1, 1]) {
     for (let r = 0; r <= 10; r++) {
       const s = start + r * 10;
@@ -162,9 +181,15 @@ export function hills(start, group, material, put, rand) {
           height(s) + y,
           -s - (x + 2.15) * Math.sin(a),
         );
+        uv.push(x / 12, (s - start) / 10);
         const color = new T.Color(
-          [0x566541, 0x69763e, 0x4b6338, 0x425934][Math.floor(rand() * 4)],
+          [0x617252, 0x747f56, 0x556a49, 0x516249][Math.floor(rand() * 4)],
         );
+        if (cutting && col < 5) {
+          // Darker earth at the toe and under the edge of the woodland.
+          color.setHex([0x434639, 0x696d52, 0x929363, 0x81855e, 0x3b4936][col]);
+          color.multiplyScalar(0.93 + 0.11 * Math.sin(s * 0.103 + x * 0.83));
+        }
         colors.push(color.r, color.g, color.b);
         if (col && r) idx.push(n - k - 1, n - k, n, n - k - 1, n, n - 1);
       }
@@ -172,16 +197,13 @@ export function hills(start, group, material, put, rand) {
     for (let j = 0; j < 100; j++) {
       const s = start + rand() * 100,
         x = side * (18 + rand() ** 1.45 * 168);
-      const h = 8 + rand() * 14;
-      const y = hillHeight(x, s) + h / 2 - 2;
-      const color = [0x9eaf80, 0x839f72, 0xc6c18f, 0x87aa91][j % 4];
-      put(x + 2.15, y, s, h * 0.9, h, 1, color, "tree", 0, 0.62, tree, true);
-      put(x + 2.15, y, s, h * 0.9, h, 1, color, "tree", 0, -0.9, tree, true);
+      plant(put, x + 2.15, hillHeight(x, s) - 1.8, s, "hills", rand);
     }
   }
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(verts, 3));
   geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   geometry.setIndex(idx);
   geometry.computeVertexNormals();
   const mesh = new T.Mesh(geometry, material);
@@ -189,3 +211,33 @@ export function hills(start, group, material, put, rand) {
   group.add(mesh);
 }
 const tree = new T.PlaneGeometry();
+export function plant(put, x, ground, s, region, rand) {
+  // Mix stands of cedar, poplar, broadleaf and spreading trees. Both planes
+  // of a tree must select the same silhouette in the canopy atlas.
+  const wooded = region === "hills";
+  const stand = Math.sin(s * 0.027 + x * 0.042);
+  const pick = rand();
+  const species =
+    wooded && pick < 0.48 + 0.31 * stand
+      ? 1
+      : pick < 0.23
+        ? 0
+        : pick < 0.33
+          ? 1
+          : pick < 0.77
+            ? 2
+            : 3;
+  const h =
+    (wooded ? 9 + rand() * 11 : 6 + rand() * 7) *
+    [1.21, 1.12, 1, 0.84][species];
+  const w =
+    h *
+    ([0.3, 0.51, 0.76, 1.07][species] +
+      rand() * [0.13, 0.17, 0.23, 0.24][species]);
+  const color = [0x9ab987, 0x8eac96, 0xdfcc96, 0xb0b982, 0x92a46b, 0xc1bc8c][
+    Math.floor(rand() * 6)
+  ];
+  const turn = rand() * 1.57;
+  for (const a of [turn, turn + Math.PI / 2])
+    put(x, ground + h / 2, s, w, h, 1, color, "tree", 0, a, tree, true);
+}

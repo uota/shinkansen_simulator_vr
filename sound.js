@@ -1,4 +1,4 @@
-import { pattern, tunnel } from "./train.js";
+import { tunnel } from "./train.js";
 import { layout } from "./stations.js";
 import { approaching, crossing } from "./route.js";
 let ctx, engine;
@@ -219,7 +219,7 @@ export function createEngine(audio) {
       if (id !== prevJoint) joint(time);
       prevJoint = id;
     }
-    const cap = Math.floor(pattern(t.s).cap);
+    const cap = Math.floor(t.supervision(t.s).cap);
     const raised = previousTrain === t && cap > previousCap;
     if (previousTrain !== t) {
       last = "";

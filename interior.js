@@ -1,7 +1,7 @@
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as T from "three";
-import { surface, gradient, grain } from "./surfaces.js";
-import { windscreen } from "./rain.js";
+import { surface, gradient, grain, contactShadow } from "./surfaces.js";
+import { windscreen, wiper } from "./rain.js";
 export function interior({ rig, box, mesh, display }) {
   const trim = 0x161b20,
     steel = 0x48535c;
@@ -30,7 +30,7 @@ export function interior({ rig, box, mesh, display }) {
       }),
     );
   }
-  function tube(path, r, c) {
+  function tube(path, r, c, parent = rig) {
     let curve = new T.CatmullRomCurve3(path.map((p) => new T.Vector3(...p)));
     return mesh(
       new T.TubeGeometry(curve, path.length * 4, r, 8, false),
@@ -38,6 +38,7 @@ export function interior({ rig, box, mesh, display }) {
       0,
       0,
       0,
+      parent,
     );
   }
   // Glazing leans into the long nose. All the reveals use the same corner radii.
@@ -175,54 +176,22 @@ export function interior({ rig, box, mesh, display }) {
   new GLTFLoader().load(
     new URL("./cabin.glb", import.meta.url).href,
     ({ scene }) => {
+      // Seat parts are close behind the eye. Their bounding spheres often
+      // extend into the forward view even when the actual seats do not.
+      const box = new T.Box3();
+      scene.traverse((part) => {
+        if (!part.isMesh) return;
+        if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+        part.intersectsFrustum = (frustum) =>
+          frustum.intersectsBox(
+            box.copy(part.geometry.boundingBox).applyMatrix4(part.matrixWorld),
+          );
+      });
       rig.add(scene);
     },
     undefined,
     (e) => console.error("座席モデルを読み込めませんでした", e),
   );
-  const arms = [];
-  // Black pantograph-style wiper arms, parked outside the central sightline.
-  for (const j of [-1, 1]) {
-    const first = rig.children.length;
-    const outer = [j * 0.829, 3.345, -1.305],
-      pivot = [j * 0.459, 2.921, -1.748];
-    tube([pivot, [j * 0.553, 3.058, -1.61], outer], 0.013, 0x0e1417);
-    tube(
-      [[j * 0.556, 2.957, -1.71], [j * 0.72, 3.176, -1.497], outer],
-      0.006,
-      0x15191a,
-    );
-    tube(
-      [
-        [j * 0.32, 2.957, -1.693],
-        [j * 0.51, 3.042, -1.601],
-        [j * 0.732, 3.142, -1.49],
-      ],
-      0.009,
-      trim,
-    );
-    tube(
-      [
-        [j * 0.408, 2.999, -1.657],
-        [j * 0.523, 3.078, -1.57],
-        [j * 0.66, 3.11, -1.526],
-      ],
-      0.006,
-      0x333a3d,
-    );
-    const group = new T.Group();
-    group.userData.wiper = true;
-    group.position.set(pivot[0], 3.006, glassZ(3.006) - 0.04);
-    for (const piece of rig.children.slice(first)) {
-      piece.position.sub(new T.Vector3(...pivot));
-      piece.geometry.translate(...piece.position.toArray());
-      piece.position.set(0, 0, 0);
-      piece.geometry.rotateX(glassAngle - 0.83);
-      group.add(piece);
-    }
-    arms.push(group);
-    rig.add(group);
-  }
   // A continuous crown along the centreline of the streamlined nose.
   const vertices = [],
     faces = [],
@@ -233,7 +202,7 @@ export function interior({ rig, box, mesh, display }) {
         u = (j - 16) / 16;
       vertices.push(
         u * (1.29 - 0.29 * t ** 3 - 0.95 * t ** 15),
-        2.89 - 0.44 * t - 0.58 * t ** 6 - 0.56 * u * u,
+        2.94 - 0.415 * t - 0.655 * t ** 6 - 0.52 * u * u,
         -1.74 - 11.7 * t,
       );
       uv.push(j / 32, t);
@@ -245,9 +214,9 @@ export function interior({ rig, box, mesh, display }) {
       gradient(g, 512, 0, [
         "#133f42",
         "#006961",
-        "#008782",
-        "#029788",
-        "#008e85",
+        "#009893",
+        "#00aea0",
+        "#03958a",
         "#006964",
         "#184747",
       ]),
@@ -260,22 +229,46 @@ export function interior({ rig, box, mesh, display }) {
       f("#063937aa", x, 0, 2, 128);
       f("#caffff77", x + 2, 0, 2, 128);
     }
-    f("#deffff44", 177, 0, 6, 128);
+    const skyBand = gradient(g, 512, 0, [
+      "#00252900",
+      "#8cdad933",
+      "#006c6c00",
+      "#b1f1f124",
+      "#0e595700",
+    ]);
+    f(skyBand, 0, 0, 512, 128);
+    // Blue-green edge reflections follow the longitudinal curvature of the paint.
+    for (const x of [172, 207, 299]) {
+      g.fillStyle = "#a8edee40";
+      g.beginPath();
+      g.moveTo(x, 128);
+      g.quadraticCurveTo(x - 20, 72, x + 1, 0);
+      g.lineTo(x + 4, 0);
+      g.quadraticCurveTo(x - 11, 72, x + 14, 128);
+      g.fill();
+    }
+    const rolloff = gradient(g, 0, 128, [
+      "#19434066",
+      "#2d595600",
+      "#05292b69",
+    ]);
+    f(rolloff, 0, 0, 512, 128);
   });
   const nose = skin(
     vertices,
     faces,
     new T.MeshStandardMaterial({
       map: paint,
-      roughness: 0.46,
-      metalness: 0.26,
+      roughness: 0.31,
+      metalness: 0.13,
       side: T.DoubleSide,
     }),
   );
+  nose.receiveShadow = true;
   nose.geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   const deskStart = rig.children.length;
   box(0, 2.1, -1.43, 2.62, 1.58, 0.35, steel);
-  box(0, 2.853, -1.78, 2.22, 0.157, 1.45, trim, 0.072);
+  box(0, 2.853, -1.78, 2.22, 0.157, 1.45, 0x0c1419, 0.072);
   tube(
     [
       [-0.94, 2.92, -1.05],
@@ -293,9 +286,9 @@ export function interior({ rig, box, mesh, display }) {
       gradient(g, 0, 512, [
         "#595149",
         "#9d8f77",
-        "#c3c1b7",
-        "#c5b799",
-        "#acaea9",
+        "#aa9b83",
+        "#bca47f",
+        "#aa9d85",
       ]),
       0,
       0,
@@ -303,24 +296,16 @@ export function interior({ rig, box, mesh, display }) {
       512,
     );
     for (let x of [353, 670]) f("#403728", x, 0, 1, 512);
-    for (let [x, y, w, h] of [
-      [361, 388, 71, 96],
-      [663, 388, 71, 96],
-      [265, 391, 41, 50],
-      [760, 391, 41, 50],
-      [760, 464, 41, 50],
-      [512, 364, 132, 98],
-      [512, 180, 390, 58],
-    ]) {
-      g.save();
-      g.translate(x, y);
-      g.scale(w, h);
-      const grad = g.createRadialGradient(0, 0, 0, 0, 0, 1);
-      grad.addColorStop(0, "#160e0ad9");
-      grad.addColorStop(1, "#36281800");
-      f(grad, -1, -1, 2, 2);
-      g.restore();
-    }
+    // The hood, lever bases, timetable and push buttons sit on this surface.
+    for (const [x, y, w, h, blur] of [
+      [512, 168, 775, 125, 67],
+      [361, 388, 92, 151, 24],
+      [663, 388, 92, 151, 24],
+      [760, 391, 51, 57, 9],
+      [760, 464, 51, 57, 9],
+      [512, 364, 176, 135, 13],
+    ])
+      contactShadow(g, x, y, w, h, blur);
     grain(g, 8);
   });
   const top = mesh(
@@ -344,6 +329,7 @@ export function interior({ rig, box, mesh, display }) {
     );
   }
   top.geometry.computeVertexNormals();
+  top.receiveShadow = true;
   {
     const j = -1;
     box(j * 1.04, 2.66, -0.53, 0.33, 0.213, 1.22, steel, 0.05);
@@ -355,7 +341,7 @@ export function interior({ rig, box, mesh, display }) {
   // Faint cool tint and light scattered at the laminated glass edge.
   const tint = surface(512, 256, (g, f, w, h) => {
     f(
-      gradient(g, 0, h, ["#45899e49", "#96bfd309", "#9ebfc005", "#f6e4c50f"]),
+      gradient(g, 0, h, ["#55797820", "#81a6a207", "#9ebfc003", "#a3b7af08"]),
       0,
       0,
       w,
@@ -382,8 +368,110 @@ export function interior({ rig, box, mesh, display }) {
     -1.53,
   );
   glass.rotation.x = glassAngle;
-  const lamp = new T.PointLight(0xffc179, 0.27, 1.2, 1.7);
+  const arms = [];
+  // Blade and parallel link are built in glass coordinates, with the spindle
+  // at the bottom edge. Rotation about local Z keeps the rubber on the glass.
+  for (const sign of [-1, 1]) {
+    const group = new T.Group();
+    group.userData.wiper = true;
+    group.position.set(sign * wiper.spindleX, wiper.spindleY, -0.018);
+    glass.add(group);
+    tube(
+      [
+        [0, 0, 0],
+        [sign * 0.026, 0.19, -0.015],
+        [0, 0.88, -0.018],
+      ],
+      0.011,
+      0x25292b,
+      group,
+    );
+    tube(
+      [
+        [sign * 0.037, 0.015, -0.002],
+        [sign * 0.053, 0.21, -0.008],
+        [sign * 0.012, 0.86, -0.015],
+      ],
+      0.006,
+      0x3e4848,
+      group,
+    );
+    // Tapered metal spine over a continuous rubber lip. The shallow bow is
+    // built into the section rather than adding separate meshes for its clips.
+    const vertices = [],
+      indices = [];
+    for (const [r, width, back] of [
+      [wiper.bladeStart, 0.004, -0.007],
+      [0.57, 0.009, -0.016],
+      [0.81, 0.011, -0.026],
+      [0.815, 0.019, -0.036],
+      [0.91, 0.019, -0.036],
+      [0.915, 0.011, -0.026],
+      [1.2, 0.009, -0.016],
+      [wiper.bladeEnd, 0.004, -0.007],
+    ]) {
+      const i = vertices.length / 3;
+      vertices.push(
+        -width,
+        r,
+        back,
+        width,
+        r,
+        back,
+        0.003,
+        r,
+        0.013,
+        -0.003,
+        r,
+        0.013,
+      );
+      if (i)
+        for (let j = 0; j < 4; j++) {
+          const next = (j + 1) % 4;
+          indices.push(
+            i - 4 + j,
+            i + j,
+            i - 4 + next,
+            i + j,
+            i + next,
+            i - 4 + next,
+          );
+        }
+    }
+    const tip = vertices.length / 3 - 4;
+    indices.push(
+      0,
+      1,
+      2,
+      0,
+      2,
+      3,
+      tip + 3,
+      tip + 2,
+      tip + 1,
+      tip + 3,
+      tip + 1,
+      tip,
+    );
+    const blade = new T.BufferGeometry();
+    blade.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+    blade.setIndex(indices);
+    blade.computeVertexNormals();
+    mesh(blade, 0x1c2425, 0, 0, 0, group);
+    arms.push(group);
+  }
+
+  // One short-range light approximates the reading lamp and the bounce off
+  // the desk, while the real sky and sun light the whole cabin.
+  const warm = new T.Color(0xffd4a4),
+    reflected = new T.Color(0xe5eff6);
+  const lamp = new T.PointLight(warm, 0.225, 1.2, 1.7);
   lamp.position.set(-0.11, 3.026, -0.835);
   rig.add(lamp);
-  return windscreen(glass, arms);
+  const wipe = windscreen(glass, arms);
+  return (train, dt, windowLight) => {
+    lamp.color.copy(warm).lerp(reflected, windowLight * 0.86);
+    lamp.intensity = 0.225 - windowLight * 0.055;
+    return wipe(train, dt);
+  };
 }

@@ -1,8 +1,9 @@
-import { pass, end } from "./train.js";
+import { pass, end, lineEnd } from "./train.js";
 export const stations = [
   { center: -125, stop: true },
   { center: pass, stop: false },
   { center: end - 125, stop: true },
+  { center: lineEnd - 125, stop: true },
 ];
 export const turnoutLength = 71,
   lead = 145,
@@ -17,7 +18,7 @@ export function separation(u) {
   if (u < lead) return 5 - separation(lead - u);
   return 5;
 }
-export function layout(s) {
+export function layout(s, train) {
   const station = stations.find((a) => Math.abs(s - a.center) < throat + 120);
   if (!station)
     return { offset: 0, spread: 0, platform: false, u: -Infinity, route: 0 };
@@ -31,13 +32,21 @@ export function layout(s) {
     spread,
     platform: Math.abs(delta) < platformHalf,
     u,
-    route: station.stop ? -offset : 0,
+    route: (train ? train.stopsAt(station.center) : station.stop) ? -offset : 0,
   };
 }
-export const routeOffset = (s) => layout(s).route;
+export const routeOffset = (s, train) => layout(s, train).route;
 export const boards = [
-  ...[pass, end].map((s) => ({ s: s - 3000, x: -2.76, kind: "approach" })),
-  ...[0, pass + 125, end].map((s) => ({ s: s, x: -7.28, kind: "stop" })),
+  ...[pass, end, lineEnd].map((s) => ({
+    s: s - 3000,
+    x: -2.76,
+    kind: "approach",
+  })),
+  ...[0, pass + 125, end, lineEnd].map((s) => ({
+    s: s,
+    x: -7.28,
+    kind: "stop",
+  })),
 ];
 export const numberBoard = (s) => {
   const { station, platform } = layout(s);

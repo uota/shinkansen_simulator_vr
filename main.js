@@ -1,5 +1,5 @@
 import * as T from "three";
-import { Train } from "./train.js";
+import { Train, emergencyNotch } from "./train.js";
 import { cab } from "./cab.js";
 import { line } from "./line.js";
 import { sound, activate } from "./sound.js";
@@ -28,8 +28,11 @@ rig.add(head);
 head.position.y = 3.25;
 const camera = new T.PerspectiveCamera(67, 1, 0.032, 2200);
 head.add(camera);
-let zoom = 1;
+let zoom = 1,
+  idleScene = null,
+  idleView = null;
 function resize() {
+  idleScene = idleView = null;
   camera.aspect = innerWidth / innerHeight;
   camera.fov = Math.min(101, Math.max(64, 95 / camera.aspect));
   camera.zoom = zoom;
@@ -37,14 +40,16 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight);
 }
 onresize = resize;
+renderer.domElement.addEventListener("webglcontextrestored", resize);
 resize();
 const desk = cab(rig),
   move = line(scene, rig);
-let train = new Train(),
+let train = new Train(0, $("#service").value),
   paused = false,
   hold = null,
   next = 0;
 function pause(value) {
+  idleScene = idleView = null;
   paused = value;
   if (value) document.body.classList.remove("clean");
   $("#pause").textContent = value ? "再開" : "一時停止";
@@ -53,7 +58,13 @@ function pause(value) {
   dragging = false;
 }
 function restart() {
-  train = new Train($("#start").selectedIndex);
+  const short = $("#service").value === "short";
+  const start = $("#start");
+  for (const option of Array.from(start.options).slice(5, 7))
+    option.disabled = short;
+  if (start.selectedOptions[0].disabled) start.selectedIndex = 0;
+  train = new Train(start.selectedIndex, $("#service").value);
+  $("#service").blur();
   $("#start").blur();
   pause(false);
   activate();
@@ -68,6 +79,7 @@ function hideControls() {
 $("#restore").onclick = hideControls;
 $("#restart").onclick = restart;
 $("#start").onchange = restart;
+$("#service").onchange = restart;
 $("#pause").onclick = () => pause(!paused);
 $("#guide").onclick = () => $("dialog").showModal();
 $("#close").onclick = () => $("dialog").close();
@@ -78,7 +90,6 @@ const keys = {
   ArrowDown: "up",
   KeyC: "cut",
   KeyD: "cruise",
-  Space: "eb",
   KeyR: "reset",
 };
 function press(key) {
@@ -138,7 +149,7 @@ function selectDesk(state, hit, start) {
 }
 function setNotch(state, travel) {
   const left = state.grip === desk.handles[0],
-    n = left ? 7 : 13;
+    n = left ? emergencyNotch : 13;
   const delta =
     T.MathUtils.clamp(state.start + Math.round(travel * n), 0, n) -
     (left ? train.b : train.p);
@@ -311,38 +322,69 @@ function input(now) {
   }
 }
 let last = 0,
-  refresh = -1;
+  refresh = -1,
+  glassMoving = false;
 renderer.setAnimationLoop((now) => {
   let dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
   last = now;
   train.weather = $("#weather").value;
   const stopped = paused || $("dialog").open;
+  const weatherStep = stopped ? 0 : dt;
+  let waiting = false;
   if (!stopped) {
     if (xr.isPresenting) input(now);
     if (hold && now >= next) {
       train.control(hold);
       next = now + 120;
     }
-    if (train.time === 0 && train.b === 4 && !train.eb) dt = 0;
+    waiting = train.time === 0 && train.b === 4 && !train.eb;
+    if (waiting) dt = 0;
     while (dt > 0) {
       let step = Math.min(dt, 1 / 100);
       train.step(step);
       dt -= step;
     }
   }
-  if (now > refresh) {
-    desk.refresh(train);
-    $("output").textContent = train.cruise
-      ? "定速 " + train.cruise
-      : "B" + train.b + " · P" + train.p;
-    $('[data-key="cruise"]').setAttribute(
-      "aria-pressed",
-      String(!!train.cruise),
-    );
+  // On desktop a paused view or an untouched departure can stay on screen.
+  // Keep polling controls and audio. Weather, a returning blade and headset
+  // poses still need frames, as do camera moves and the async seat model.
+  const frozen = stopped || waiting;
+  const state = frozen
+    ? [stopped, train.weather, train.s, train.time, train.resetUntil].join("/")
+    : null;
+  const sameScene = frozen && state === idleScene;
+  idleScene = state;
+  const idle = !xr.isPresenting && (stopped || (waiting && !glassMoving));
+  const view = idle
+    ? [
+        camera.rotation.x,
+        camera.rotation.y,
+        camera.zoom,
+        head.position.y,
+        rig.children.length,
+      ].join("/")
+    : null;
+  const sameView = idle && view === idleView;
+  idleView = view;
+  if (now > refresh || (frozen && !sameScene)) {
     sound(train, stopped);
     refresh = now + 65;
+    if (!sameScene) {
+      desk.refresh(train);
+      $("output").toggleAttribute("data-emergency", train.eb);
+      $("output").textContent = train.cruise
+        ? "定速 " + train.cruise
+        : (train.eb ? "非常" : "B" + train.b) + " · P" + train.p;
+      $('[data-key="cruise"]').setAttribute(
+        "aria-pressed",
+        String(!!train.cruise),
+      );
+    }
   }
-  move(train);
-  desk.weather(train);
+  if (sameScene && sameView) return;
+  // Snow, rain and the driver's gaze do not move any shadow casters.
+  renderer.shadowMap.autoUpdate = !sameScene;
+  const windowLight = move(train, weatherStep, sameScene);
+  glassMoving = desk.weather(train, weatherStep, windowLight);
   renderer.render(scene, camera);
 });

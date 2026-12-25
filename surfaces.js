@@ -31,6 +31,19 @@ export function gradient(g, x, y, stops) {
   stops.forEach((color, i) => grad.addColorStop(i / (stops.length - 1), color));
   return grad;
 }
+// Bake contact shadows into the existing diffuse maps once at startup.
+// Canvas coordinates are at the centre of the footprint.
+export function contactShadow(ctx, x, y, width, height, blur, radius = 4) {
+  ctx.save();
+  ctx.shadowColor = "#0e1419e6";
+  ctx.shadowBlur = blur;
+  ctx.shadowOffsetY = blur * 0.22;
+  ctx.fillStyle = "#15191d80";
+  ctx.beginPath();
+  ctx.roundRect(x - width / 2, y - height / 2, width, height, radius);
+  ctx.fill();
+  ctx.restore();
+}
 export function noiseMap() {
   const tex = surface(512, 512, (g, fill) => {
     fill("#818181", 0, 0, 512, 512);
@@ -56,6 +69,25 @@ export function noiseMap() {
   });
   tex.colorSpace = T.NoColorSpace;
   return tex;
+}
+// Scatter short clumps over a wrapped texture. The forest floor has no
+// moving lights or shadow textures of its own.
+export function groundCover() {
+  const scatter = randomSource(361);
+  return surface(256, 256, (g, f, w, h) => {
+    f("#e1e6da", 0, 0, w, h);
+    for (let i = 0; i < 8100; i++) {
+      const x = scatter() * w,
+        y = scatter() * h;
+      const wide = i < 600;
+      const size = wide ? 6 + scatter() * 14 : 1 + scatter() * 3;
+      const tint = i % 2 ? "#72766742" : "#fcffe746";
+      f(tint, x, y, size, size * 0.51);
+      if (x + size > w) f(tint, x - w, y, size, size * 0.51);
+      if (y + size > h) f(tint, x, y - h, size, size * 0.51);
+    }
+    grain(g, 62);
+  });
 }
 function concrete() {
   return surface(512, 256, (g, f, w, h) => {
@@ -86,7 +118,23 @@ function concrete() {
 }
 function slab() {
   return surface(256, 512, (g, f, w, h) => {
-    f("#afa69d", 0, 0, w, h);
+    f("#868583", 0, 0, w, h);
+    const grime = g.createLinearGradient(0, 0, w, 0);
+    grime.addColorStop(0, "#28292696");
+    grime.addColorStop(0.28, "#6a554240");
+    grime.addColorStop(0.5, "#1b1d1a36");
+    grime.addColorStop(0.72, "#6a554240");
+    grime.addColorStop(1, "#28292696");
+    f(grime, 0, 0, w, h);
+    // Diffuse dirt and contact shade under the rail feet survive mipmapping
+    // at speed and remain visible on headsets without a shadow map.
+    for (const x of [50, 206]) {
+      const dirt = g.createLinearGradient(x - 38, 0, x + 38, 0);
+      dirt.addColorStop(0, "#39362f00");
+      dirt.addColorStop(0.5, "#39362f79");
+      dirt.addColorStop(1, "#39362f00");
+      f(dirt, x - 38, 0, 76, h);
+    }
     for (let x of [50, 206]) {
       f("#83655785", x - 18, 0, 36, h);
       f("#76564686", x - 9, 0, 18, h);
@@ -100,12 +148,18 @@ function slab() {
         }
       }
     }
-    for (let y of [0, 508]) f("#534f44", 0, y, w, 4);
+    for (const y of [0, 508]) f("#433f39", 0, y, w, 4);
+    for (const x of [12, 244])
+      for (const y of [12, 256, 500]) {
+        f("#44423d", x - 4, y - 4, 8, 8);
+        f("#aaa59a", x - 3, y, 6, 3);
+      }
     grain(g, 51);
   });
 }
 function facade(house) {
-  return surface(512, 512, (g, f, w, h) => {
+  const panes = [];
+  const map = surface(512, 512, (g, f, w, h) => {
     f(
       gradient(g, 0, h, ["#9e988e", "#e9e3da", "#e6e2df", "#aaa49b"]),
       0,
@@ -122,6 +176,12 @@ function facade(house) {
           b = y + step * 0.16,
           l = house ? 85 : 52,
           m = step * 0.61;
+        if (
+          house
+            ? (x / 128 + (3 * y) / 256) % 3 !== 0
+            : (y / 64) % 3 !== 0 && (x / 64 + y / 64) % 7 !== 0
+        )
+          panes.push([a, b, l, m]);
         f("#fcf8ef", a, b, l, m + 4);
         f("#403e3c", a, b, l, m);
         f(
@@ -141,54 +201,154 @@ function facade(house) {
         }
       }
     }
+    const recess = g.createLinearGradient(0, 0, 0, h);
+    recess.addColorStop(0, "#161f2440");
+    recess.addColorStop(0.08, "#161f2400");
+    recess.addColorStop(0.76, "#161f2400");
+    recess.addColorStop(1, "#24282630");
+    f(recess, 0, 0, w, h);
     grain(g, 13);
   });
-}
-function canopy() {
-  return surface(512, 512, (g, f) => {
-    f("#453d31", 248, 285, 16, 227);
-    for (let i = 0; i < 75; i++) {
-      const a = rand() * Math.PI * 2,
-        r = Math.sqrt(rand()),
-        x = 256 + Math.cos(a) * r * 192,
-        y = 207 + Math.sin(a) * r * 148;
-      g.strokeStyle = "#43382e";
-      g.lineWidth = 4;
-      g.beginPath();
-      g.moveTo(258, 440);
-      g.lineTo(x, y);
-      g.stroke();
+  const emissiveMap = surface(512, 512, (g, f) => {
+    f("#000", 0, 0, 512, 512);
+    for (const [x, y, w, h] of panes) {
+      f(house ? "#ffd29a" : "#cce0ef", x + 4, y + 5, w - 8, h - 10);
+      f("#292423", x + w / 2, y + 4, 2, h - 8);
     }
-    for (let pass = 0; pass < 2; pass++)
-      for (let i = 0; i < 170; i++) {
-        const a = rand() * Math.PI * 2,
-          r = Math.sqrt(rand()),
-          x = 256 + Math.cos(a) * r * 192,
-          y = 206 + Math.sin(a) * r * 146;
-        const l = (pass ? 35 : 22) - 0.046 * y + rand() * 8;
-        for (let j = 0; j < 260; j++) {
-          let dx = (rand() + rand() - 1) * 64,
-            dy = (rand() + rand() - 1) * 66;
+  });
+  const material = new T.MeshStandardMaterial({
+    map,
+    emissiveMap,
+    emissive: 0xffffff,
+    emissiveIntensity: 0,
+    roughness: 0.88,
+  });
+  // Keep storeys at the same height on single homes and high-rise blocks.
+  // Use identical UVs for the night lighting so only actual windows glow.
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <uv_vertex>",
+      `#include <uv_vertex>
+      float floors = max(1.,floor(length(instanceMatrix[1].xyz)/3.3+.5));
+      vMapUv.y *= floors / ${house ? "2." : "8."};
+      vEmissiveMapUv.y = vMapUv.y;`,
+    );
+  };
+  material.customProgramCacheKey = () => (house ? "homes" : "offices");
+  return material;
+}
+// Four silhouettes share one atlas and one instanced draw per scenery tile.
+function trees() {
+  const random = randomSource(0x839c2d);
+  const map = surface(1024, 1024, (g, f) => {
+    for (let species = 0; species < 4; species++) {
+      g.save();
+      g.translate((species % 2) * 512, species < 2 ? 512 : 0);
+      g.beginPath();
+      g.rect(7, 7, 498, 498);
+      g.clip();
+      const branch = (x, y, u, v, width) => {
+        g.lineWidth = width;
+        g.strokeStyle = "#413d34";
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(u, v);
+        g.stroke();
+      };
+      // Broken branch tips keep the skyline from forming a row of solid discs.
+      const clump = (x, y, w, h, light) => {
+        for (let i = 0; i < 139; i++) {
+          const a = random() * Math.PI * 2,
+            radius = Math.sqrt(random());
+          const dx = Math.cos(a) * radius,
+            dy = Math.sin(a) * radius;
+          const l = light + random() * 10 - dy * 10 - dx * 3;
           g.fillStyle =
             "hsl(" +
-            (77 + rand() * 19) +
-            " 30% " +
-            (l - dy * 0.22 + rand() * 8) +
+            (species === 1 ? 112 : 80 + random() * 21) +
+            " 21% " +
+            l +
             "%)";
           g.beginPath();
           g.ellipse(
-            x + dx,
-            y + dy,
-            1 + rand() * 6,
-            1 + rand() * 4,
-            rand() * 3,
+            x + dx * w,
+            y + dy * h,
+            3 + random() * 7,
+            2 + random() * 6,
+            a,
             0,
             7,
           );
           g.fill();
         }
+      };
+      const crown = [];
+      const trunk = species === 3 ? 163 : 25;
+      branch(256, 504, 256, trunk, species < 2 ? 19 : 13);
+      if (species === 1) {
+        // Drooping cedar boughs, wider toward the ground.
+        for (let j = 0; j < 28; j++)
+          for (const side of [-1, 1]) {
+            const y = 345 - j * 11.5,
+              w = (y * 0.48 + 12) * (0.71 + random() * 0.39);
+            branch(256, y - 10, 256 + side * w, y + 33, 5);
+            for (let i = 1; i <= 3; i++)
+              crown.push([
+                256 + (side * w * i) / 3,
+                y + i * 12,
+                w * 0.28 + 5,
+                16 + random() * 13,
+                14 + y * 0.009 + random() * 5,
+              ]);
+          }
+      } else {
+        for (let j = 0; j < 104; j++) {
+          const a = random() * Math.PI * 2,
+            r = Math.sqrt(random());
+          let dx = r * Math.cos(a),
+            dy = r * Math.sin(a);
+          if (species === 0) dx *= 1 - 0.55 * dy * dy;
+          const x = 256 + dx * (species === 3 ? 187 : 163);
+          const y =
+            (species === 3 ? 170 : 211) +
+            dy * (species === 3 ? 98 : 155) +
+            16 * Math.sin(dx * 7);
+          branch(
+            256,
+            Math.min(435, y + 67 + random() * 123),
+            x,
+            y,
+            2 + random() * 6,
+          );
+          crown.push([
+            x,
+            y,
+            22 + random() * 33,
+            species === 3 ? 12 + random() * 17 : 20 + random() * 22,
+            23 - dy * 5 + random() * 7,
+          ]);
+        }
       }
+      for (const c of crown) clump(...c);
+      g.restore();
+    }
   });
+  const material = new T.MeshBasicMaterial({
+    map,
+    side: T.DoubleSide,
+    alphaTest: 0.52,
+  });
+  // The species corresponds to the crown width / height band used by plant().
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <uv_vertex>",
+      `#include <uv_vertex>
+      float aspect = length(instanceMatrix[0].xyz)/length(instanceMatrix[1].xyz);
+      float cell = step(.46,aspect)+step(.72,aspect)+step(1.03,aspect);
+      vMapUv = .5*(vMapUv+vec2(mod(cell,2.),floor(cell*.5)));`,
+    );
+  };
+  return material;
 }
 function sign(number) {
   return surface(512, 192, (g, f) => {
@@ -321,6 +481,7 @@ export function finishes() {
     stop12: stopMarker(12),
     stop10: stopMarker(10),
     stop8: stopMarker(8),
+    portal5: portalLabel("盆地隧道"),
     portal3: portalLabel("第三丘陵隧道"),
     portal4: portalLabel("第四丘陵隧道"),
     portal1: portalLabel("第一丘陵隧道"),
@@ -367,19 +528,15 @@ export function finishes() {
     lit: new T.MeshBasicMaterial(),
     concrete: solid(concrete()),
     slab: solid(slab()),
-    office: solid(facade(false)),
-    home: solid(facade(true)),
-    tree: new T.MeshBasicMaterial({
-      map: canopy(),
-      side: T.DoubleSide,
-      alphaTest: 0.52,
-    }),
+    office: facade(false),
+    home: facade(true),
+    tree: trees(),
     sign1: new T.MeshBasicMaterial({ map: sign("11") }),
     sign2: new T.MeshBasicMaterial({ map: sign("12") }),
     steel: solid(null, { metalness: 0.42, roughness: 0.32 }),
     field: solid(
       surface(256, 256, (g, f) => {
-        f("#edeaca", 0, 0, 256, 256);
+        f("#e4e3d6", 0, 0, 256, 256);
         for (let i = 0; i < 256; i += 4) f("#7a773a66", i, 0, 1, 256);
         grain(g, 48);
       }),

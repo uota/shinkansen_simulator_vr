@@ -2,13 +2,47 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildings, businessSite, district, X, yaw } from "./land.js";
 import { drawSite } from "./business.js";
-import { end, tunnel } from "./train.js";
+import { drawBuilding } from "./buildings.js";
+import { onRoad } from "./route.js";
+import { end, lineEnd, tunnel } from "./train.js";
+test("streets stay clear of buildings and the same scenery returns on a restart", () => {
+  const kinds = new Set();
+  for (let start = -300; start <= lineEnd + 1100; start += 100) {
+    const plots = buildings(start);
+    assert.deepEqual(plots, buildings(start));
+    for (const p of plots) {
+      kinds.add(p.type);
+      assert.ok(!onRoad(p.x, p.s, p.w, p.d));
+      if (p.type === "branch" || p.type === "depot") continue; // separate access drives
+      drawBuilding(p, (x, y, s, w, h, d) => {
+        assert.ok(!onRoad(x, s, w, d), p.type + " at " + s);
+        assert.ok(Math.abs(x - p.x) + w / 2 <= p.w / 2 + 1);
+        assert.ok(Math.abs(s - p.s) + d / 2 <= p.d / 2 + 1);
+      });
+    }
+  }
+  for (const type of [
+    "home",
+    "barn",
+    "apartment",
+    "tower",
+    "shop",
+    "terrace",
+    "office",
+    "glasshouse",
+  ])
+    assert.ok(kinds.has(type));
+});
 test("every building including eaves clears the full viaduct through curves", () => {
   let count = 0;
-  for (let start = -300; start <= end + 1100; start += 100) {
+  for (let start = -300; start <= lineEnd + 1100; start += 100) {
     for (let { x, s, radius, city } of buildings(start)) {
       assert.ok(!tunnel(s));
-      if (city) assert.ok(Math.min(Math.abs(s), Math.abs(end - s)) <= 600);
+      if (city)
+        assert.ok(
+          Math.min(Math.abs(s), Math.abs(end - s), Math.abs(lineEnd - s)) <=
+            600,
+        );
       const a = yaw(s);
       const coords = X(s) + x * Math.cos(a),
         length = s + x * Math.sin(a);

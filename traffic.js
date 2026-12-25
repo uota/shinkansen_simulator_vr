@@ -1,9 +1,10 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { surface, gradient } from "./surfaces.js";
+import { leadingRear } from "./service.js";
 import { approaching, carLength } from "./route.js";
 import { height } from "./train.js";
-import { yaw, X } from "./land.js";
+import { yaw, X, cant } from "./land.js";
 
 // A longitudinal loft for the two tapered end cars. Each section encodes
 // distance from the tip, half width, roof and belt-line height above rail.
@@ -263,28 +264,43 @@ export function traffic(scene) {
     scene.add(unit);
     return unit;
   });
+  const preceding = coaches.map((unit) => {
+    const copy = unit.clone();
+    copy.traverse((child) => {
+      if (child.isSprite) child.visible = false;
+    });
+    scene.add(copy);
+    return copy;
+  });
+  function place(coach, s, offset, reverse) {
+    const a = yaw(s);
+    coach.position.set(
+      X(s) + offset * Math.cos(a),
+      height(s),
+      -s - offset * Math.sin(a),
+    );
+    coach.rotation.set(
+      Math.atan((height(s + 12) - height(s - 12)) / 24),
+      a,
+      cant(s),
+      "YXZ",
+    );
+    if (reverse) coach.rotateY(Math.PI);
+    coach.scale.z = Math.hypot(1, (X(s + 12) - X(s - 12)) / 24);
+  }
   return (t) => {
     const other = approaching(t);
     glow.opacity = other ? T.MathUtils.smoothstep(other.delta, 0, 16) : 0;
+    const rear = leadingRear(t.time);
     for (let i = 0; i < coaches.length; i++) {
       const coach = coaches[i];
       coach.visible = !!other;
-      if (!other) continue;
-      const s = other.front + (i + 0.5) * carLength,
-        a = yaw(s);
-      coach.position.set(
-        X(s) + 4.3 * Math.cos(a),
-        height(s),
-        -s - 4.3 * Math.sin(a),
-      );
-      coach.rotation.set(
-        Math.atan((height(s + 12) - height(s - 12)) / 24),
-        a,
-        0,
-        "YXZ",
-      );
-      if (i === 9) coach.rotateY(Math.PI);
-      coach.scale.z = Math.hypot(1, (X(s + 12) - X(s - 12)) / 24);
+      if (other)
+        place(coach, other.front + (i + 0.5) * carLength, 4.3, i === 9);
+      const lead = preceding[i];
+      lead.visible =
+        t.service === "express" && rear - t.s < 1100 && rear - t.s > -500;
+      if (lead.visible) place(lead, rear + (9.5 - i) * carLength, 0, i !== 9);
     }
   };
 }
