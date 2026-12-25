@@ -80,8 +80,8 @@
         color: #c7cfd4;
         cursor: default;
       }
-      [data-key="eb"] {
-        background: #9e322c;
+      output[data-emergency] {
+        color: #ff8067;
       }
       kbd {
         color: #8cdbc9;
@@ -182,7 +182,7 @@
         }
       }
     </style>
-    <script type="module" crossorigin src="./assets/index-CFi3nxB9.js"></script>
+    <script type="module" crossorigin src="./assets/index-XKUSDPYZ.js"></script>
   </head>
   <body>
     <header>
@@ -190,22 +190,34 @@
       <select id="start" aria-label="開始位置">
         <option>発駅 ・ 0 km</option>
         <option>高速走行 ・ 14.5 km</option>
-        <option>終着駅進入 ・ 56.3 km</option>
-        <option>通過駅手前 ・ 29.6 km</option>
+        <option>中央駅方面 ・ 56.3 km</option>
+        <option>中間駅手前 ・ 29.6 km</option>
         <option>分岐器手前 ・ 61.2 km</option>
+        <option>丘陵方面 ・ 64 km</option>
+        <option>盆地駅進入 ・ 74.4 km</option>
+      </select>
+      <select
+        title="列車を変更すると選択中の開始位置から運転します"
+        id="service"
+        aria-label="列車種別"
+      >
+        <option value="express">速達 ・ 80 km</option>
+        <option value="local">各駅停車 ・ 80 km</option>
+        <option value="short">区間速達 ・ 62 km</option>
       </select>
       <select id="weather" aria-label="外の景色">
         <option value="day">晴天</option>
         <option value="dusk">夕景</option>
+        <option value="night">夜間</option>
         <option value="rain">雨天</option>
+        <option value="snow">雪</option>
       </select>
       <button id="restart">やり直す</button><button id="pause">一時停止</button
       ><button id="guide">操作案内</button><button id="vr">VR 開始</button>
     </header>
     <button id="restore" aria-label="操作パネルを表示">表示 H</button>
     <footer>
-      <button data-key="eb">非常<kbd>Space</kbd></button
-      ><button data-key="reset">復帰<kbd>R</kbd></button>
+      <button data-key="reset">復帰<kbd>R</kbd></button>
       <button data-key="apply">制動 ＋<kbd>A</kbd></button
       ><button data-key="release">緩め<kbd>Z</kbd></button>
       <output></output>
@@ -227,19 +239,24 @@
       </p>
       <p>
         H で操作パネルの表示切替、P で一時停止・再開。ホイールで拡大、[ と ]
-        で目線の高さを調整できます。夕景は時刻を変えずに光を切り替えます。
+        で目線の高さを調整できます。夜間の始発は21時20分です。
       </p>
       <p>
-        黄色の照査速度を超えると自動制動します。介入後は力行を切ってから再投入してください。終着駅では前方の「10」を確認し、最後は左側窓の赤い矢印に標識の側面を合わせて停車します。非常制動後は停車し、力行を切り、B1以上で復帰してください。
+        左ハンドルを B7 からさらに手前に引くと非常制動です。A
+        でも最終段まで操作できます。停車後、P0・B1以上で R
+        を押すと復帰します。非常位置のハンドルは B7 に戻ります。
+      </p>
+      <p>
+        黄色の照査速度を超えると自動制動します。介入後は力行を切ってから再投入してください。終着駅では前方の「10」を確認し、最後は左側窓の赤い矢印に標識の側面を合わせて停車します。
       </p>
       <p>
         VR
-        は着席して正面を向いて開始します。左スティックを手前に倒すと制動、奥で緩め、右は手前で力行、奥で減段します。光線でハンドルを選んでトリガーを引きながら前後にも動かせます。赤は非常、緑は復帰、青は定速です。
+        は着席して正面を向いて開始します。左スティックを手前に倒すと制動、奥で緩め、右は手前で力行、奥で減段します。光線でハンドルを選んでトリガーを引きながら前後にも動かせます。緑は復帰、青は定速です。
       </p>
       <p>
-        31.1 kmの中間駅は中央の本線を通過し、30.9
-        km先の終着駅で停車します。全長62.0
-        kmの架空区間です。実車の訓練には使用できません。
+        速達は中間駅と中央駅を通過し、80
+        km先の盆地駅に停車します。各駅停車は両駅のホームに入り、戸閉後に再発車します。区間速達の終点は62
+        kmの中央駅です。速達では中央駅付近の先行列車に応じてATCの照査速度が変化します。
       </p>
       <button id="close">閉じる</button>
     </dialog>
