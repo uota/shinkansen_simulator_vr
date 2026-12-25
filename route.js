@@ -13,36 +13,33 @@ export const crossing = (s) => rivers.find((r) => s >= r.start && s < r.end);
 export const streets = [
   [-500, 3300, 18.5, 59.5],
   [3800, 4900, 59.5, 18.5],
-  [10100, 12700, 59.5, 18.5, 4.3],
-  [13100, 15300, 18.5, 59.5, 5.6],
+  [10100, 12700, 59.5, 18.5],
+  [13100, 15300, 18.5, 59.5],
   [16100, 19300, 18.5, 59.5],
   [25800, 27100, 59.5, 18.5],
-  [27600, 29800, 18.5, 59.5, 4.5],
+  [27600, 29800, 18.5, 59.5],
   [30000, 33500, 59.5, 59.5],
-  [33700, 35800, 59.5, 18.5, 5.2],
+  [33700, 35800, 59.5, 18.5],
   [36100, 37300, 18.5, 59.5],
-  [42900, 45300, 18.5, 59.5, 3.6],
+  [42900, 45300, 18.5, 59.5],
   [51200, 54600, 59.5, 18.5],
-  [54900, 57400, 18.5, 59.5, 5.1],
+  [54900, 57400, 18.5, 59.5],
   [57800, 60000, 59.5, 18.5],
   [60100, 64500, 59.5, 59.5],
-  [72800, 75600, 59.5, 59.5, 4.7],
+  [72800, 75600, 59.5, 59.5],
   [75800, 81600, 59.5, 59.5],
-].map(([start, end, left, right, rise = 0]) => ({
+].map(([start, end, left, right]) => ({
   start: start + 37.5,
   end: end - 37.5,
   left: 2.15 - left,
   right: 2.15 + right,
-  rise,
 }));
-export const overpasses = [2475, 14975, 33175, 52075, 63975, 76075];
 export const streetAt = (s) =>
   streets.find((r) => s >= r.start - 37.5 && s < r.end + 37.5);
 export function onRoad(x, s, w, d) {
-  if (overpasses.some((z) => Math.abs(z - s) < 6 + d / 2)) return true;
   const r = streetAt(s);
   if (!r) return false;
-  const margin = r.rise && Math.abs(x - 2.15) > 32 ? 8.5 : 5;
+  const margin = 5;
   if (x + w / 2 < r.left - margin || x - w / 2 > r.right + margin) return false;
   const toEnd = Math.min(s - r.start, r.end - s);
   if (toEnd < -5 - d / 2) return false;

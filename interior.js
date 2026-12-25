@@ -329,6 +329,7 @@ export function interior({ rig, box, mesh, display }) {
     );
   }
   top.geometry.computeVertexNormals();
+  top.material.color.setScalar(0.66);
   top.receiveShadow = true;
   {
     const j = -1;
@@ -465,13 +466,13 @@ export function interior({ rig, box, mesh, display }) {
   // the desk, while the real sky and sun light the whole cabin.
   const warm = new T.Color(0xffd4a4),
     reflected = new T.Color(0xe5eff6);
-  const lamp = new T.PointLight(warm, 0.225, 1.2, 1.7);
+  const lamp = new T.PointLight(warm, 0.12, 1.2, 1.7);
   lamp.position.set(-0.11, 3.026, -0.835);
   rig.add(lamp);
   const wipe = windscreen(glass, arms);
   return (train, dt, windowLight) => {
     lamp.color.copy(warm).lerp(reflected, windowLight * 0.86);
-    lamp.intensity = 0.225 - windowLight * 0.055;
+    lamp.intensity = 0.12 - windowLight * 0.04;
     return wipe(train, dt);
   };
 }

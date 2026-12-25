@@ -55,7 +55,7 @@ function snowCover(mats) {
     mats.road,
     "road",
     `
-    float lane = abs(abs(2.*vMapUv.x-.5)-.21);
+    float lane = abs(abs(vMapUv.x-.5)-.21);
     float tracks = smoothstep(.022,.076,abs(lane-.091));
     diffuseColor.rgb = mix(diffuseColor.rgb,ice,.12+.61*tracks);`,
   );

@@ -97,7 +97,11 @@ export function cab(rig) {
         round ? 128 : 6,
       );
     });
-    return new T.MeshStandardMaterial({ map, roughness: 0.65 });
+    return new T.MeshStandardMaterial({
+      map,
+      color: 0xdadada,
+      roughness: 0.65,
+    });
   }
   box(-0.574, 2.692, -1.098, 0.18, 0.273, 0.156, 0x343b40, 0.015).rotation.y =
     0.34;
@@ -859,6 +863,14 @@ export function cab(rig) {
       parent,
     );
   }
+  // Subdue the painted trim while retaining backlit displays and labels.
+  const paint = new Set();
+  rig.traverse((part) => {
+    const mat = part.material;
+    if (mat?.isMeshStandardMaterial && !mat.map && !mat.emissive.getHex())
+      paint.add(mat);
+  });
+  for (const mat of paint) mat.color.multiplyScalar(0.72);
   return {
     refresh,
     buttons,

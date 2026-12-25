@@ -332,7 +332,26 @@ function section(start, mats, train, intersectsTile) {
           for (let z of [-2.5, 0])
             put(x, 2.08, s + z, 0.18, 1.08, 0.065, 0x757c7e);
         }
-        put(x - side * 1.8, 7.61, s, 0.04, 0.04, 5.1, 0x383b3b);
+      }
+      if (!inside && !river) {
+        // Connect the same endpoints across tile seams and platform throats.
+        const a = layout(s - 2.5).spread,
+          b = layout(s + 2.5).spread;
+        const shift = side * (b - a);
+        put(
+          2.15 + side * (3.45 + (a + b) / 2),
+          7.61,
+          s,
+          0.04,
+          0.04,
+          Math.hypot(5, shift) + 0.1,
+          0x383b3b,
+          "plain",
+          0,
+          -Math.atan2(shift, 5),
+        );
+        if (wide && i % 50 === 0)
+          put(2.15 + side * (3.45 + spread), 7.27, s, 0.075, 0.68, 0.075, iron);
       }
       if (!inside && !river && !(s > 68345 && s < 68400) && i % 50 === 0)
         post(s, side, wide);
@@ -630,7 +649,7 @@ export function line(scene, rig) {
     vertexColors: true,
     side: T.DoubleSide,
   });
-  mats.road = asphalt(mats.hills.map);
+  mats.road = asphalt();
   // Keep daylight haze out of the tunnel even before the cab crosses the portal.
   mats.bore = Object.fromEntries(
     Object.entries(mats).map(([key, material]) => {
@@ -785,7 +804,6 @@ export function line(scene, rig) {
       cant(s),
       "YXZ",
     );
-    sky.position.copy(rig.position);
     const focus = s + 30;
     const target = sun.target.position.set(X(focus), height(focus), -focus);
     const direction = dusk ? evening : daylight;

@@ -28,10 +28,10 @@ const profiles = {
   },
   night: {
     sun: 0xa5bdea,
-    direct: 0.12,
+    direct: 0.055,
     sky: 0x899bc6,
-    diffuse: 0.22,
-    haze: 0x263044,
+    diffuse: 0.105,
+    haze: 0x141c2c,
     density: 0.00194,
     beam: 560,
     portal: 0,

@@ -1,14 +1,13 @@
 import * as T from "three";
-import { streets, overpasses, streetAt } from "./route.js";
+import { streets, streetAt } from "./route.js";
 import { X, yaw, district } from "./land.js";
 import { height } from "./train.js";
 import { surface, grain } from "./surfaces.js";
 
 const radius = 12,
   quarter = (radius * Math.PI) / 2,
-  roadY = -7.94;
-const width = 8.2,
-  deck = 11.1;
+  roadY = -8.09;
+const width = 8.2;
 
 // A rounded rectangle in local track coordinates. Follow the same centreline
 // for the road mesh and its two lanes of left-hand traffic.
@@ -50,25 +49,13 @@ export function circuit(r) {
   return { ...r, at, distance: 2 * half };
 }
 const circuits = streets.map(circuit);
-// Earthworks only support the outer roads in open country. Both approaches
-// return to terrain level before turning under the railway.
-export function embankment(road, x, s) {
-  if (!road.rise || Math.abs(x - 2.15) < 40) return 0;
-  return (
-    road.rise *
-    T.MathUtils.smoothstep(Math.min(s - road.start, road.end - s), 18, 210)
-  );
-}
-
 function world(x, s, y = roadY) {
   const a = yaw(s);
   return [X(s) + x * Math.cos(a), height(s) + y, -s - x * Math.sin(a)];
 }
 
-export function asphalt(ground) {
-  // The second half contains grass for the slopes on either side of the
-  // pavement. Share the hillside texture without another material or pass.
-  const map = surface(512, 512, (g, f) => {
+export function asphalt() {
+  const map = surface(256, 512, (g, f) => {
     f("#676968", 0, 0, 256, 512);
     for (const x of [52, 98, 158, 204]) f("#252d3138", x - 9, 0, 18, 512);
     for (const x of [17, 234]) f("#edece0", x, 0, 5, 512);
@@ -77,7 +64,6 @@ export function asphalt(ground) {
       for (let y = 0; y < 512; y += 64) f("#555753", x, y, 10, 2);
     }
     f("#efeedd", 125, 128, 6, 240);
-    g.drawImage(ground.image, 256, 0, 256, 512);
     grain(g, 29);
   });
   return new T.MeshStandardMaterial({
@@ -112,24 +98,20 @@ export function drawRoads(start, group, material, put) {
   for (const { r, t, next, repeats } of spans.get(start)) {
     const i = positions.length / 3;
     for (const dist of [t, next]) {
-      const center = r.at(dist);
-      const bank = embankment(r, center.x, center.s);
-      const edge = width / 2,
-        toe = edge + 0.65 + bank * 0.62;
+      const edge = width / 2;
       // Duplicate the shoulder vertices to keep the pavement normals flat.
-      const offsets = [-toe, -edge, -edge, edge, edge, toe];
+      const offsets = [-edge, -edge, -edge, edge, edge, edge];
       for (const [j, offset] of offsets.entries()) {
         const { x, s } = r.at(dist, offset);
         const outer = j === 0 || j === 5;
         const top = j === 2 || j === 3;
-        positions.push(...world(x, s, outer ? -8.95 : roadY + bank));
+        positions.push(...world(x, s, outer ? -8.95 : roadY));
         uvs.push(
-          top ? (offset / width + 0.5) * 0.5 : outer ? 0.99 : 0.51,
+          top ? offset / width + 0.5 : 0.02,
           (dist * repeats) / r.distance,
         );
         if (top) colors.push(1, 1, 1);
-        else if (outer) colors.push(0.095, 0.127, 0.072);
-        else colors.push(0.24, 0.279, 0.16);
+        else colors.push(0.4, 0.4, 0.4);
       }
     }
     for (const j of [i, i + 2, i + 4])
@@ -147,40 +129,8 @@ export function drawRoads(start, group, material, put) {
   const rural = district(start + 50) === "plain";
   for (const x of [road.left, road.right]) {
     const side = x < 0 ? -1 : 1;
-    if (road.rise && Math.abs(x - 2.15) > 40) {
-      for (let s = start + 5; s < start + 100; s += 10) {
-        const h = embankment(road, x, s);
-        if (h < 0.25) continue;
-        const tilt =
-          (embankment(road, x, s + 5) - embankment(road, x, s - 5)) * 0.1;
-        for (const k of [-1, 1]) {
-          put(
-            x + k * 3.94,
-            roadY + h + 0.7,
-            s,
-            0.11,
-            0.24,
-            10.28,
-            0xc3c8c8,
-            "plain",
-            0,
-            0,
-            undefined,
-            false,
-            tilt,
-          );
-          put(x + k * 3.94, roadY + h + 0.28, s, 0.13, 0.89, 0.13, 0x787e81);
-        }
-      }
-      continue;
-    }
     for (let z = start + 12.5; z < start + 100; z += rural ? 50 : 25) {
-      if (
-        z < road.start + radius ||
-        z > road.end - radius ||
-        overpasses.some((b) => Math.abs(z - b) < 9)
-      )
-        continue;
+      if (z < road.start + radius || z > road.end - radius) continue;
       const edge = x - side * 4.23;
       if (rural) {
         put(edge, -7.66, z, 0.12, 1.41, 0.12, 0xdeddd2);
@@ -192,126 +142,6 @@ export function drawRoads(start, group, material, put) {
         put(edge + side * 1.43, -0.09, z, 0.66, 0.08, 0.28, 0xffedd0, "lit");
       }
     }
-  }
-  for (const s of overpasses)
-    if (s >= start && s < start + 100) overpass(s, put);
-}
-
-// The road clears both the catenary and the parallel streets below.
-const approachSlope = 0.056;
-function bridgeY(x) {
-  return deck - Math.max(0, Math.abs(x) - 44) * approachSlope;
-}
-function overpass(s, put) {
-  const steel = [0x50756e, 0x895046, 0x677d8b][overpasses.indexOf(s) % 3];
-  const pier = 0xb1b0a8;
-  for (const side of [-1, 1]) {
-    for (const u of [12, 42, 79, 116, 153, 190, 227, 264, 301, 338]) {
-      const x = 2.15 + side * u,
-        h = bridgeY(u) - roadY - 1.64;
-      put(x, roadY + h / 2 - 0.55, s, 1.91, h + 1.1, 6.34, pier, "concrete");
-      put(x, roadY + h - 0.37, s, 2.68, 0.91, 9.1, pier, "concrete");
-    }
-  }
-  for (const sign of [-1, 0, 1]) {
-    const x = sign * 214,
-      y = bridgeY(x),
-      span = sign ? 340 : 88;
-    const angle = -sign * Math.atan(approachSlope);
-    const part = (dy, z, h, d, c) =>
-      put(
-        2.15 + x,
-        y + dy,
-        s + z,
-        span / Math.cos(angle) + 0.1,
-        h,
-        d,
-        c,
-        "plain",
-        angle,
-        0,
-        undefined,
-        true,
-        0,
-        s,
-      );
-    part(-0.24, 0, 0.48, 10.2, pier);
-    part(0.015, 0, 0.04, 9.4, 0x585c60);
-    part(0.046, 0, 0.018, 0.14, 0xe7bf5e);
-    for (const k of [-1, 1]) {
-      part(-1.08, k * 3.92, 1.27, 0.49, steel);
-      part(-1.74, k * 3.92, 0.13, 0.91, steel);
-      part(0.19, k * 4.87, 0.44, 0.43, pier);
-      for (const dy of [0.58, 1.07]) part(dy, k * 4.87, 0.09, 0.086, 0x697278);
-      for (let u = -span / 2 + 2; u < span / 2; u += 4)
-        put(
-          2.15 + x + u,
-          bridgeY(x + u) + 0.71,
-          s + k * 4.87,
-          0.096,
-          0.8,
-          0.096,
-          0x656968,
-          "plain",
-          0,
-          0,
-          undefined,
-          true,
-          0,
-          s,
-        );
-    }
-  }
-  for (let u = -120; u <= 120; u += 36) {
-    const y = bridgeY(u);
-    put(
-      2.15 + u,
-      y + 3.6,
-      s + 4.63,
-      0.16,
-      7.2,
-      0.16,
-      0x697275,
-      "plain",
-      0,
-      0,
-      undefined,
-      true,
-      0,
-      s,
-    );
-    put(
-      2.15 + u,
-      y + 7.2,
-      s + 3.76,
-      0.17,
-      0.16,
-      1.95,
-      0x697275,
-      "plain",
-      0,
-      0,
-      undefined,
-      true,
-      0,
-      s,
-    );
-    put(
-      2.15 + u,
-      y + 7.1,
-      s + 2.93,
-      0.38,
-      0.14,
-      0.78,
-      0xffedc8,
-      "lit",
-      0,
-      0,
-      undefined,
-      true,
-      0,
-      s,
-    );
   }
 }
 
@@ -405,38 +235,14 @@ export function roadTraffic(scene) {
             dir * train.time * 9.8;
           const { x, s, angle } = road.at(distance, dir * 1.69);
           if (!visible(s)) continue;
-          const slope =
-            height(s + 1) -
-            height(s - 1) +
-            embankment(road, x, s + 1) -
-            embankment(road, x, s - 1);
+          const slope = height(s + 1) - height(s - 1);
           const pitch = Math.atan(slope / 2) * Math.cos(angle) * dir;
           vehicle(
-            world(x, s, roadY + embankment(road, x, s)),
+            world(x, s),
             yaw(s) - angle + (dir < 0 ? Math.PI : 0),
             pitch,
             i + (dir > 0 ? 3 : 0),
           );
-        }
-    }
-    for (const s of overpasses) {
-      if (!visible(s)) continue;
-      const a = yaw(s);
-      for (const dir of [-1, 1])
-        for (let i = 0; i < 8; i++) {
-          const u =
-            T.MathUtils.euclideanModulo(
-              i * 90 + dir * train.time * 14 + dir * 26,
-              720,
-            ) - 360;
-          const pos = world(2.15 + u, s, bridgeY(u) + 0.04);
-          pos[0] -= dir * 1.85 * Math.sin(a);
-          pos[2] -= dir * 1.85 * Math.cos(a);
-          const pitch =
-            Math.abs(u) > 44
-              ? -dir * Math.sign(u) * Math.atan(approachSlope)
-              : 0;
-          vehicle(pos, a - (dir * Math.PI) / 2, pitch, i + (dir > 0 ? 2 : 0));
         }
     }
     mesh.visible = mesh.count > 0;

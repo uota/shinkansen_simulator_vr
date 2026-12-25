@@ -19,6 +19,7 @@ renderer.xr.addEventListener(
 );
 renderer.xr.setReferenceSpaceType("local");
 renderer.xr.setFramebufferScaleFactor(0.95);
+renderer.xr.setFoveation(0.5);
 document.body.append(renderer.domElement);
 const scene = new T.Scene(),
   rig = new T.Group(),
@@ -28,6 +29,15 @@ rig.add(head);
 head.position.y = 3.25;
 const camera = new T.PerspectiveCamera(67, 1, 0.032, 2200);
 head.add(camera);
+// Give the stereo depth buffer more precision for distant, overlapping
+// surfaces while keeping the desk and controllers in reach.
+const desktopNear = camera.near;
+function setNear(distance) {
+  camera.near = distance;
+  camera.updateProjectionMatrix();
+}
+renderer.xr.addEventListener("sessionstart", () => setNear(0.09));
+renderer.xr.addEventListener("sessionend", () => setNear(desktopNear));
 let zoom = 1,
   idleScene = null,
   idleView = null;

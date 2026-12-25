@@ -1,7 +1,7 @@
 import { layout, separation, lead, turnoutLength } from "./stations.js";
 import { cant } from "./land.js";
 export const stagger = (s) =>
-  0.19 * (1 - 2 * Math.abs(((((s - 2.5) % 100) + 100) % 100) / 50 - 1));
+  0.025 * (1 - 2 * Math.abs(((((s - 2.5) % 100) + 100) % 100) / 50 - 1));
 const gaugeCenter = 0.752;
 // A positive lateral coordinate always points toward the platform.
 // Short segments let the blades and the swing nose meet the selected running rail.
@@ -28,7 +28,7 @@ export function trackwork(s, put, train) {
     track(x, 0.176, z, 0.078 * width, 0.043, len, 0xc0c2bb, "steel", slope);
   }
   function wire(x, slope) {
-    const sag = (d) => Math.sin(((d - 2.5) * Math.PI) / 50) ** 2 * 0.29;
+    const sag = (d) => Math.sin(((d - 2.5) * Math.PI) / 50) ** 2 * 0.025;
     const drop = (sag(s + 2.5) + sag(s - 2.5)) / 2;
     track(
       x + stagger(s),
@@ -72,11 +72,11 @@ export function trackwork(s, put, train) {
     const center = side < 0 ? 0 : 4.3;
     const x = (d) => center + side * d;
     wire(center, 0);
-    if (u > 0)
-      wire(
-        x(offset),
-        (side * sign * (separation(u + 2.5) - separation(u - 2.5))) / 5,
-      );
+    if (u > 0) {
+      const a = x(separation(u - sign * 2.5));
+      const b = x(separation(u + sign * 2.5));
+      wire((a + b) / 2, (b - a) / 5);
+    }
     if (u < 0 || u >= lead) {
       for (let d of offset ? [0, offset] : [0]) {
         track(x(d), -0.024, s, 2.48, 0.152, 5.025, 0xffffff, "slab");
