@@ -748,6 +748,37 @@ export function line(scene, rig) {
     );
   }
   let lastService, lastWindowLight, pending;
+  const warmup = new URLSearchParams(location.search).get("preupload") !== "0";
+  const hidden = new T.MeshBasicMaterial({ visible: false });
+  let staged;
+  // Three r188 uploads geometry and instance buffers before checking
+  // material.visible. Stage one mesh per render without issuing a draw.
+  function stage(job) {
+    const group = job.group;
+    if (!warmup || !group || job.uploaded >= group.children.length) return;
+    const mesh = group.children[0];
+    staged = { group, mesh, material: mesh.material, shadow: mesh.castShadow };
+    mesh.material = hidden;
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    scene.add(mesh);
+    job.uploaded++;
+  }
+  function restore() {
+    if (!staged) return;
+    const { group, mesh, material, shadow } = staged;
+    mesh.material = material;
+    mesh.frustumCulled = true;
+    mesh.castShadow = shadow;
+    group.add(mesh);
+    staged = null;
+  }
+  function release(group) {
+    scene.remove(group);
+    for (const mesh of group.children)
+      if (mesh.isInstancedMesh) mesh.dispose();
+      else mesh.geometry.dispose();
+  }
   // Finish synchronously on initial load or after a jump. During normal
   // running the next tile has a full 100 m of travel to complete.
   function advance(job, deadline = Infinity) {
@@ -761,20 +792,17 @@ export function line(scene, rig) {
     } while (performance.now() < deadline);
   }
   function begin(x, train) {
-    return { x, builder: section(x, mats, train, intersectsTile) };
+    return { x, uploaded: 0, builder: section(x, mats, train, intersectsTile) };
   }
   return (train, dt, sameScene = false) => {
+    restore();
     if (sameScene) {
       snowSceneUpdate(train, dt);
       return lastWindowLight;
     }
     if (lastService !== train.service) {
-      for (const g of chunks.values()) {
-        scene.remove(g);
-        g.children.forEach((m) =>
-          m.isInstancedMesh ? m.dispose() : m.geometry.dispose(),
-        );
-      }
+      for (const g of chunks.values()) release(g);
+      if (pending?.group) release(pending.group);
       pending = null;
       chunks.clear();
       lastService = train.service;
@@ -822,21 +850,23 @@ export function line(scene, rig) {
       if (!chunks.has(x)) {
         const job = pending?.x === x ? pending : begin(x, train);
         if (!job.group) advance(job);
+        if (job === pending) pending = null;
         const g = job.group;
         scene.add(g);
         chunks.set(x, g);
       }
     for (let [x, g] of chunks)
       if (x < base - 300 || x > base + 1100) {
-        scene.remove(g);
-        g.children.forEach((m) =>
-          m.isInstancedMesh ? m.dispose() : m.geometry.dispose(),
-        );
+        release(g);
         chunks.delete(x);
       }
     const next = base + 1200;
-    if (pending?.x !== next) pending = begin(next, train);
+    if (pending?.x !== next) {
+      if (pending?.group) release(pending.group);
+      pending = begin(next, train);
+    }
     if (!pending.group) advance(pending, performance.now() + 0.6);
+    stage(pending);
     for (const [x, g] of chunks) {
       const distant = x - s > 350;
       if (g.userData.distant === distant) continue;

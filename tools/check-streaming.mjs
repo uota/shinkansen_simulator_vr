@@ -17,7 +17,9 @@ try {
     const response = await route.fetch();
     await route.fulfill({
       response,
-      body: (await response.text()) + "\nwindow.probe={scene,move,train};",
+      body:
+        (await response.text()) +
+        "\nwindow.probe={scene,move,train,renderer,camera};",
     });
   });
   await page.route("**/line.js*", async (route) => {
@@ -73,6 +75,35 @@ try {
       };
     });
   });
+  const uploaded = await page.evaluate(() => {
+    const { scene, move, train, renderer, camera } = window.probe;
+    train.s = 3500;
+    for (let i = 0; i < 85; i++) {
+      move(train, 1 / 72);
+      const mesh = scene.children.find(
+        (m) => m.isInstancedMesh && !m.material.visible,
+      );
+      if (!mesh) continue;
+      let transferred = false,
+        drawn = false;
+      mesh.instanceMatrix.onUpload(() => {
+        transferred = true;
+      });
+      mesh.onBeforeRender = () => {
+        drawn = true;
+      };
+      renderer.render(scene, camera);
+      move(train, 1 / 72);
+      return (
+        transferred && !drawn && mesh.material.visible && mesh.parent !== scene
+      );
+    }
+    return false;
+  });
+  assert.ok(
+    uploaded,
+    "Staged mesh must upload without drawing and be restored",
+  );
   console.table(results);
   for (const r of results) {
     assert.equal(r.tiles, 15);
