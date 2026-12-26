@@ -677,27 +677,29 @@ export function cab(rig) {
     );
     gauge.map.needsUpdate = true;
   }
-  function refresh(t) {
-    doorLamp.panel.material.color.setScalar(t.doorsOpen ? 0.08 : 1);
-    buttons.forEach((button) => {
-      const pressed =
-        button.userData.key === "cruise" ? !!t.cruise : t.time < t.resetUntil;
-      button.position.y = pressed ? 2.694 : 2.703;
-      button.material.emissiveIntensity = pressed ? 0.76 : 0.05;
-    });
-    let { cap, target, point } = t.supervision(t.s),
-      warn = t.auto || t.eb;
+  function refreshMain(t) {
+    const { cap, target, point } = t.supervision(t.s),
+      warn = !!(t.auto || t.eb);
+    const status = t.warning ? "減速予告" : t.status;
+    const distance = Math.max(0, Math.round(point - t.s));
+    const key = [
+      status,
+      warn,
+      t.warning,
+      cap,
+      t.speed,
+      t.eb,
+      t.b,
+      t.p,
+      target,
+      distance,
+    ].join("/");
+    if (main.printed === key) return;
+    main.printed = key;
     const { write: w, rect: r } = main;
     r(0, 0, 768, 420, bg);
     w("DS-ATC", 26, 48, 31, mint);
-    w(
-      t.warning ? "減速予告" : t.status,
-      380,
-      49,
-      34,
-      warn ? red : t.warning ? yellow : mint,
-      "center",
-    );
+    w(status, 380, 49, 34, warn ? red : t.warning ? yellow : mint, "center");
     w("照査 " + Math.floor(cap), 737, 49, 34, yellow, "right");
     for (let i = 0; i <= 360; i += 10) {
       let x = 42 + 1.88 * i;
@@ -719,39 +721,47 @@ export function cab(rig) {
     );
     w("P " + t.p, 730, 306, 47, mint, "right");
     w(
-      "次の速度制限   " +
-        target +
-        " km/h     " +
-        Math.max(0, Math.round(point - t.s)) +
-        " m",
+      "次の速度制限   " + target + " km/h     " + distance + " m",
       384,
       372,
       29,
       white,
       "center",
     );
+
+    main.map.needsUpdate = true;
+  }
+  function refreshSide(t) {
     const call = t.call;
-    refreshSystems(t);
-    refreshGauge(t);
-    side.rect(0, 0, 600, 410, bg);
-    side.write("現在時刻", 24, 53, 29, mint);
-    side.write(clockText(t.now), 571, 56, 51, white, "right");
-    side.rect(22, 77, 556, 2, "#49707b");
-    side.write(call.name + (call.stop ? " 停車" : " 通過"), 22, 129, 29);
-    side.write(
-      Math.max(0, call.s - t.s).toFixed(1) + " m",
-      575,
-      138,
-      45,
-      yellow,
-      "right",
-    );
     const rows = [[call.stop ? "到着" : "通過", call.due, call.actual]];
     if (call.depart !== null) rows.push(["発車", call.depart, call.left]);
     else if (t.calls[t.callIndex + 1]) {
       const next = t.calls[t.callIndex + 1];
       rows.push([next.name + (next.stop ? "着" : "通"), next.due, next.actual]);
     }
+
+    const time = clockText(t.now),
+      distance = Math.max(0, call.s - t.s).toFixed(1),
+      slope = grade(t.s).toFixed(1),
+      acceleration = (t.a * 3.6).toFixed(2);
+    const key = [
+      time,
+      call.name,
+      call.stop,
+      distance,
+      slope,
+      acceleration,
+      t.originTime,
+      ...rows.flat(),
+    ].join("/");
+    if (side.printed === key) return;
+    side.printed = key;
+    side.rect(0, 0, 600, 410, bg);
+    side.write("現在時刻", 24, 53, 29, mint);
+    side.write(time, 571, 56, 51, white, "right");
+    side.rect(22, 77, 556, 2, "#49707b");
+    side.write(call.name + (call.stop ? " 停車" : " 通過"), 22, 129, 29);
+    side.write(distance + " m", 575, 138, 45, yellow, "right");
     rows.forEach(([label, planned, actual], i) => {
       const y = 211 + i * 67;
       side.write(label, 23, y, 29);
@@ -767,15 +777,32 @@ export function cab(rig) {
         );
     });
     side.rect(22, 305, 556, 2, "#49707b");
-    side.write("勾配 " + grade(t.s).toFixed(1) + " ‰", 24, 358, 26);
-    side.write(
-      (t.a * 3.6).toFixed(2) + " km/h/s",
-      566,
-      358,
-      27,
-      white,
-      "right",
-    );
+    side.write("勾配 " + slope + " ‰", 24, 358, 26);
+    side.write(acceleration + " km/h/s", 566, 358, 27, white, "right");
+
+    side.map.needsUpdate = true;
+  }
+  let displayedTrain,
+    nextDisplay = 0;
+  function refresh(t) {
+    doorLamp.panel.material.color.setScalar(t.doorsOpen ? 0.08 : 1);
+    buttons.forEach((button) => {
+      const pressed =
+        button.userData.key === "cruise" ? !!t.cruise : t.time < t.resetUntil;
+      button.position.y = pressed ? 2.694 : 2.703;
+      button.material.emissiveIntensity = pressed ? 0.76 : 0.05;
+    });
+
+    // Keep mechanical controls responsive while limiting LCD uploads.
+    const now = performance.now();
+    if (t !== displayedTrain || now >= nextDisplay) {
+      displayedTrain = t;
+      nextDisplay = now + 500;
+      refreshMain(t);
+      refreshSide(t);
+      refreshSystems(t);
+      refreshGauge(t);
+    }
     const sheetKey = t.service + t.originTime;
     if (sheet.printed !== sheetKey) {
       sheet.rect(0, 0, 640, 440, "#e9ebdd");
@@ -802,8 +829,6 @@ export function cab(rig) {
       sheet.printed = sheetKey;
       sheet.map.needsUpdate = true;
     }
-    main.map.needsUpdate = true;
-    side.map.needsUpdate = true;
     const seconds = t.now;
     clock[0].rotation.z = (-seconds * Math.PI) / 21600;
     clock[1].rotation.z = (-seconds * Math.PI) / 1800;
