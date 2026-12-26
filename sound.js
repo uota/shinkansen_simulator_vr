@@ -1,5 +1,5 @@
 import { tunnel } from "./train.js";
-import { layout } from "./stations.js";
+import { layout, throat } from "./stations.js";
 import { approaching, crossing } from "./route.js";
 let ctx, engine;
 export function activate() {
@@ -28,7 +28,7 @@ export function createEngine(audio) {
   const right = audio.createStereoPanner();
   right.pan.value = 0.76;
   right.connect(bus);
-  function layer(type, q = 1, out = bus) {
+  function layer(type, q = 1, out = bus, offset = 0) {
     const gain = audio.createGain();
     gain.gain.value = 0;
     gain.connect(out);
@@ -48,7 +48,8 @@ export function createEngine(audio) {
       src.connect(f).connect(gain);
       freq = f.frequency;
     }
-    src.start();
+    if (offset) src.start(0, offset);
+    else src.start();
     return (time, hz, volume, tau = 0.085) => {
       freq.setTargetAtTime(hz, time, 0.045);
       gain.gain.setTargetAtTime(volume, time, tau);
@@ -73,7 +74,16 @@ export function createEngine(audio) {
   const body = layer("lowpass", 0.77),
     rail = layer("bandpass", 1.4),
     air = layer("highpass", 0.67, windFilter),
-    resonance = layer("bandpass", 3.8);
+    resonance = layer("bandpass", 3.8),
+    tread = layer("bandpass", 2.6);
+  // Diffuse air rushing past the side windows. Offset the noise loops so
+  // the two ears hear different turbulence while the wheel noise stays central.
+  const windows = [-1, 1].map((side) => {
+    const pan = audio.createStereoPanner();
+    pan.pan.value = 0.68 * side;
+    pan.connect(windFilter);
+    return layer("bandpass", 1.1, pan, side < 0 ? 0.73 : 2.13);
+  });
   const rotors = [layer("sine"), layer("sine"), layer("sine"), layer("sine")];
   const gear = layer("bandpass", 12),
     carrier = layer("bandpass", 6),
@@ -84,9 +94,27 @@ export function createEngine(audio) {
   let previousTrain, previousCap;
   let last = "",
     prevBC = 0,
-    prevJoint = "",
+    lastPosition,
+    lastBore,
     lastTime = -1;
-  function joint(time) {
+  function portal(time, entering, ratio) {
+    const burst = audio.createBufferSource(),
+      filter = audio.createBiquadFilter(),
+      env = audio.createGain();
+    burst.buffer = samples;
+    filter.type = "bandpass";
+    filter.frequency.value = entering ? 88 : 118;
+    filter.Q.value = 1.6;
+    burst.connect(filter).connect(env).connect(bus);
+    env.gain.setValueAtTime(0, time);
+    env.gain.linearRampToValueAtTime(
+      (entering ? 0.85 : 0.5) * ratio ** 2,
+      time + 0.055,
+    );
+    env.gain.exponentialRampToValueAtTime(0.0001, time + 0.85);
+    burst.start(time, 0.35, 0.86);
+  }
+  function joint(time, speed, level) {
     for (let j = 0; j < 2; j++) {
       const strike = audio.createBufferSource(),
         low = audio.createBiquadFilter(),
@@ -94,8 +122,8 @@ export function createEngine(audio) {
       strike.buffer = samples;
       low.frequency.value = 370;
       strike.connect(low).connect(g).connect(bus);
-      const onset = time + j * 0.055;
-      g.gain.setValueAtTime(0.42, onset);
+      const onset = time + (j * 2.5) / speed;
+      g.gain.setValueAtTime(level, onset);
       g.gain.exponentialRampToValueAtTime(0.001, onset + 0.15);
       strike.start(onset, 1, 0.16);
     }
@@ -107,9 +135,8 @@ export function createEngine(audio) {
       ratio = Math.min(1, speed / 320),
       rolling = Math.sqrt(ratio);
     const wheel = t.v / (Math.PI * 0.86);
-    const regen = t.eb
-      ? 0
-      : Math.min(1, Math.max(0, -t.a) * 1.45) * Math.min(1, speed / 25);
+    // Coasting drag and climbing grades are not regenerative braking.
+    const regen = t.regen;
     const power =
       t.block || t.eb || t.auto || t.b ? 0 : t.cruise ? t.effort : t.p / 13;
     const setting = t.b * 16 + t.p;
@@ -149,6 +176,11 @@ export function createEngine(audio) {
     );
     fan(time, 132, 0.037 + (t.compressor ? 0.043 : 0));
     const bore = tunnel(t.s);
+    const continuous =
+      previousTrain === t && t.s >= lastPosition && t.s - lastPosition < 30;
+    if (continuous && bore !== lastBore && ratio > 0.1)
+      portal(time, bore, ratio);
+    lastBore = bore;
     // A faint stationary pair and a broad rolling band, estimated from the cab recording.
     hum(time, 100, 0.005 + 0.008 * rolling);
     harmonic(time, 200, 0.002 + 0.003 * rolling);
@@ -201,24 +233,50 @@ export function createEngine(audio) {
       0.04,
     );
     rail(time, 181 + 330 * ratio, 0.092 * rolling);
-    air(time, 2380 - 1350 * ratio, 0.012 * ratio ** 1.55);
+    const rush = ratio ** 1.8;
+    air(time, 2380 - 1350 * ratio, (bore ? 0.006 : 0.012) * rush);
+    windows.forEach((wind, i) => {
+      const gust =
+        1 +
+        0.12 * Math.sin(t.s * 0.073 + i * 2) +
+        0.08 * Math.sin(t.s * 0.19 - i);
+      wind(
+        time,
+        (bore ? 310 : 480) + ratio * 360,
+        (bore ? 0.048 : 0.085) * rush * gust,
+        0.14,
+      );
+    });
+    // Wheel/rail texture remains audible after the traction motors cut out.
+    tread(
+      time,
+      150 + wheel * 21,
+      (0.042 + 0.038 * ratio) * rolling * modulation,
+    );
     resonance(time, 123 + 51 * ratio, (bore ? 0.48 : 0.04) * rolling, 0.32);
     brake(time, 950 + speed * 3, t.bc * 0.093 * rolling);
     const rate = (prevBC - t.bc) / Math.max(0.01, time - lastTime);
     release(time, 1630, Math.min(0.028, Math.max(0, rate * 0.074)), 0.12);
     lastTime = time;
     prevBC = t.bc;
-    const { station, u } = layout(t.s);
-    if (station && t.v > 3 && (Math.abs(u - 54) < 4 || Math.abs(u - 4) < 4)) {
-      const id =
-        station.center +
-        ":" +
-        Math.sign(t.s - station.center) +
-        ":" +
-        Math.round(u / 50);
-      if (id !== prevJoint) joint(time);
-      prevJoint = id;
+    const { station } = layout(t.s);
+    if (continuous && station && t.v > 3) {
+      // Trigger on crossing, not proximity: no missed frogs at high speed.
+      for (const side of [-1, 1])
+        for (const offset of [4, 54]) {
+          const frog = station.center + side * (throat - offset);
+          for (const axle of [4, 21.5]) {
+            const hit = frog + axle;
+            if (lastPosition < hit && t.s >= hit)
+              joint(
+                time,
+                t.v,
+                (axle === 4 ? 0.48 : 0.24) * (0.45 + 0.55 * rolling),
+              );
+          }
+        }
     }
+    lastPosition = t.s;
     const cap = Math.floor(t.supervision(t.s).cap);
     const raised = previousTrain === t && cap > previousCap;
     if (previousTrain !== t) {

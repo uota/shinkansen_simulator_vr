@@ -154,6 +154,7 @@ export class Train {
     this.resetUntil = 0;
     this.cruise = 0;
     this.effort = 0;
+    this.regen = 0;
     this.passedAt = null;
     this.arrivedAt = null;
     this.p = 0;
@@ -385,6 +386,7 @@ export class Train {
     const fraction = this.airFraction;
     this.updateAir(dt, brake, service, fraction);
     const electric = brake * (1 - fraction);
+    this.regen = this.eb ? 0 : electric / service;
     const pneumatic = this.eb ? this.bc / 0.5 : (this.bc * service) / 0.4;
     const demand = traction - electric - pneumatic - drag - slope;
     const jerk = (this.eb ? 2 : this.auto ? 0.98 : 0.48) * dt;

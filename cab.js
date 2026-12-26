@@ -356,27 +356,30 @@ export function cab(rig) {
       face.write("MPa", 192, 296, 23, "#26342d", "center");
     }
     const hands = [];
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < (watch ? 3 : 2); i++) {
       let hand = new T.Group();
       node.add(hand);
       hand.position.set(x, y, 0.073 + i * 0.002);
-      box(
-        0,
-        r * 0.328,
-        0,
-        0.003,
-        r * (watch ? (i ? 0.96 : 0.69) : i ? 1.06 : 1),
-        0.001,
-        !i && !watch ? 0xb72914 : 0x151d20,
-        0,
-        hand,
-      );
+      if (i === 2) {
+        box(0, r * 0.35, 0, r * 0.037, r * 1.14, 0.0006, 0xd32716, 0, hand);
+      } else
+        box(
+          0,
+          r * 0.328,
+          0,
+          watch ? r * (i ? 0.064 : 0.084) : 0.003,
+          r * (watch ? (i ? 0.96 : 0.69) : i ? 1.06 : 1),
+          0.001,
+          !i && !watch ? 0xb72914 : 0x151d20,
+          0,
+          hand,
+        );
       hands.push(hand);
     }
-    peg(node, x, y, 0.076, r * 0.065, black, 0.004);
+    peg(node, x, y, watch ? 0.078 : 0.076, r * 0.065, black, 0.004);
     return hands;
   }
-  const clock = instrument(centre, 0.352, -0.004, 0.04, true);
+  const clock = instrument(centre, 0.352, -0.004, 0.034, true);
   const pressure = instrument(left, 0.085, -0.022, 0.077, false);
   panels.get(left)(-0.094, 0.039, 0.124, 0.124, true);
   peg(left, -0.094, 0.039, 0.042, 0.062, 0x989e9d);
@@ -791,6 +794,8 @@ export function cab(rig) {
     if (sideTrain === t && sideTick === tick) return;
     sideTrain = t;
     sideTick = tick;
+    // A quartz tick follows simulation time, including pauses and restarts.
+    clock[2].rotation.z = (-(Math.floor(t.now) % 60) * Math.PI) / 30;
     const call = t.call;
     const rows = [[call.stop ? "到着" : "通過", call.due, call.actual]];
     if (call.depart !== null) rows.push(["発車", call.depart, call.left]);
