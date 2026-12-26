@@ -31,6 +31,7 @@ try {
         "last = now;",
         `
         last=now;
+        if(window.demoWeather)train.weather=window.demoWeather;
         if(train.time>=310&&train.time<324){
           dt=Math.min(dt,Math.max(0,322.69-train.time));
           if(!dt)document.body.dataset.atBridge='true'
@@ -80,8 +81,13 @@ try {
     await page.selectOption("#start", { index: n });
     if (scenic) {
       await page.selectOption(
-        "#weather",
-        n === 6 || n === 9 ? "dusk" : n === 7 || n === 10 ? "rain" : "day",
+        "#scenario",
+        "express-" +
+          (n === 6 || n === 9
+            ? "evening"
+            : n === 7 || n === 10
+              ? "wet"
+              : "day"),
       );
       await page.keyboard.press("KeyH");
     }
@@ -159,23 +165,22 @@ try {
     if (scenic) await page.keyboard.press("KeyH");
   }
   if (!custom && !demo) {
-    await page.selectOption("#service", "local");
+    await page.selectOption("#scenario", "local-night");
     await page.selectOption("#start", { index: 5 });
-    await page.selectOption("#weather", "night");
     await page.waitForTimeout(500);
     await page.screenshot({ path: ".preview-night-extension.jpg" });
-    await page.selectOption("#service", "short");
+    await page.selectOption("#scenario", "short-day");
     assert.equal(
       await page.locator("#start").evaluate((s) => s.selectedIndex),
       0,
     );
-    await page.selectOption("#weather", "rain");
+    await page.selectOption("#scenario", "express-wet");
     await page.waitForTimeout(800);
     await page.screenshot({ path: ".preview-wiper.jpg" });
-    await page.selectOption("#weather", "snow");
+    await page.selectOption("#scenario", "local-snow");
     await page.waitForTimeout(550);
     await page.screenshot({ path: ".preview-snow-station.jpg" });
-    await page.selectOption("#weather", "day");
+    await page.selectOption("#scenario", "short-day");
   }
   if (demo) {
     await page.setViewportSize({ width: 1600, height: 960 });
@@ -185,9 +190,7 @@ try {
     await page.waitForSelector("body[data-at-bridge]", { timeout: 155000 });
     for (const condition of ["day", "dusk", "rain"]) {
       await page.evaluate((value) => {
-        const selector = document.querySelector("#weather");
-        selector.value = value;
-        selector.dispatchEvent(new Event("change"));
+        window.demoWeather = value;
       }, condition);
       await page.waitForTimeout(700);
       await page.screenshot({

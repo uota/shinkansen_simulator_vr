@@ -1,5 +1,5 @@
 import * as T from "three";
-import { diagrams } from "./service.js";
+import { diagrams, serviceNames } from "./service.js";
 import { Train, emergencyNotch } from "./train.js";
 import { cab } from "./cab.js";
 import { line } from "./line.js";
@@ -55,7 +55,49 @@ renderer.domElement.addEventListener("webglcontextrestored", resize);
 resize();
 const desk = cab(rig),
   move = line(scene, rig);
-let train = new Train(0, $("#service").value),
+const scenario = $("#scenario");
+const runs = {
+  express: [
+    ["day", "09:20 晴天・標準", "standard"],
+    ["morning", "07:10 晴天・高速", "morning"],
+    ["wet", "13:45 雨天・余裕あり", "wet"],
+    ["evening", "17:30 夕景・準高速", "evening"],
+    ["night", "21:20 夜間・標準", "standard", "night"],
+    ["snow", "09:20 雪・標準", "standard", "snow"],
+  ],
+  local: [
+    ["snow", "09:20 雪・標準", "standard", "snow"],
+    ["night", "21:20 夜間・標準", "standard", "night"],
+  ],
+  short: [
+    ["day", "09:20 晴天・標準", "standard"],
+    ["morning", "07:10 晴天・高速", "morning"],
+  ],
+};
+const scenarios = new Map();
+for (const [service, choices] of Object.entries(runs)) {
+  const group = document.createElement("optgroup");
+  group.label =
+    serviceNames[service] +
+    (service === "short" ? "　中央駅行き 62 km" : "　盆地駅行き 80 km");
+  for (const [id, label, diagram, weather] of choices) {
+    const key = service + "-" + id;
+    scenarios.set(key, {
+      service,
+      diagram,
+      weather: weather ?? diagrams[diagram].weather,
+    });
+    group.append(new Option(serviceNames[service] + "　" + label, key));
+  }
+  scenario.append(group);
+}
+function selectedTrain(index) {
+  const { service, diagram, weather } = scenarios.get(scenario.value);
+  const t = new Train(index, service, diagram);
+  t.weather = weather;
+  return t;
+}
+let train = selectedTrain(0),
   paused = false,
   hold = null,
   next = 0;
@@ -69,37 +111,24 @@ function pause(value) {
   dragging = false;
 }
 function restart() {
-  const short = $("#service").value === "short";
+  const short = scenarios.get(scenario.value).service === "short";
   const start = $("#start");
   for (const option of Array.from(start.options).slice(5, 7))
     option.disabled = short;
   if (start.selectedOptions[0].disabled) start.selectedIndex = 0;
-  train = new Train(
-    start.selectedIndex,
-    $("#service").value,
-    $("#diagram").value,
-  );
-  $("#service").blur();
+  train = selectedTrain(start.selectedIndex);
+  scenario.blur();
   $("#start").blur();
   pause(false);
   activate();
 }
-$("#diagram").onchange = () => {
-  $("#weather").value = diagrams[$("#diagram").value].weather;
-  $("#diagram").blur();
-  restart();
-};
-$("#weather").onchange = () => {
-  $("#weather").blur();
-  activate();
-};
 function hideControls() {
   if (!paused) document.body.classList.toggle("clean");
 }
 $("#restore").onclick = hideControls;
 $("#restart").onclick = restart;
 $("#start").onchange = restart;
-$("#service").onchange = restart;
+scenario.onchange = restart;
 $("#pause").onclick = () => pause(!paused);
 $("#guide").onclick = () => $("dialog").showModal();
 $("#close").onclick = () => $("dialog").close();
@@ -347,7 +376,6 @@ let last = 0,
 renderer.setAnimationLoop((now) => {
   let dt = Math.min(0.25, Math.max(0, (now - last) / 1000));
   last = now;
-  train.weather = $("#weather").value;
   const stopped = paused || $("dialog").open;
   const weatherStep = stopped ? 0 : dt;
   let waiting = false;

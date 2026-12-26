@@ -179,7 +179,7 @@ export function createEngine(audio) {
     rain(
       time,
       1550,
-      t.weather === "rain" && !bore ? 0.018 + 0.016 * ratio : 0,
+      t.weather === "rain" && !bore ? 0.009 + 0.008 * ratio : 0,
       0.29,
     );
     const other = approaching(t);
