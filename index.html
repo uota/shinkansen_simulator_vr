@@ -141,8 +141,8 @@
         header #start {
           flex: 1;
         }
-        header #weather {
-          max-width: 24vw;
+        header #scenario {
+          max-width: 100%;
         }
         header #vr,
         header #guide {
@@ -182,7 +182,7 @@
         }
       }
     </style>
-    <script type="module" crossorigin src="./assets/index-karoCG8p.js"></script>
+    <script type="module" crossorigin src="./assets/index-5YCCPR1i.js"></script>
   </head>
   <body>
     <header>
@@ -197,31 +197,10 @@
         <option>盆地駅進入 ・ 74.4 km</option>
       </select>
       <select
-        title="列車を変更すると選択中の開始位置から運転します"
-        id="service"
-        aria-label="列車種別"
-      >
-        <option value="express">速達 ・ 80 km</option>
-        <option value="local">各駅停車 ・ 80 km</option>
-        <option value="short">区間速達 ・ 62 km</option>
-      </select>
-      <select
-        id="diagram"
-        aria-label="運転ダイヤ"
-        title="変更すると開始位置から運転します"
-      >
-        <option value="standard">標準ダイヤ</option>
-        <option value="morning">7:10 晴・高速</option>
-        <option value="evening">17:30 夕・準高速</option>
-        <option value="wet">13:45 雨・余裕あり</option>
-      </select>
-      <select id="weather" aria-label="外の景色">
-        <option value="day">晴天</option>
-        <option value="dusk">夕景</option>
-        <option value="night">夜間</option>
-        <option value="rain">雨天</option>
-        <option value="snow">雪</option>
-      </select>
+        id="scenario"
+        aria-label="運転シナリオ"
+        title="列車・発車時刻・天候・ダイヤをまとめて選び、選択中の開始位置から運転します"
+      ></select>
       <button id="restart">やり直す</button><button id="pause">一時停止</button
       ><button id="guide">操作案内</button><button id="vr">VR 開始</button>
     </header>
@@ -249,7 +228,7 @@
       </p>
       <p>
         H で操作パネルの表示切替、P で一時停止・再開。ホイールで拡大、[ と ]
-        で目線の高さを調整できます。夜間の始発は21時20分です。
+        で目線の高さを調整できます。運転シナリオを選ぶと、列車種別・発車時刻・天候・ダイヤが切り替わり、選択中の開始位置から再スタートします。
       </p>
       <p>
         左ハンドルを B7 からさらに手前に引くと非常制動です。A
