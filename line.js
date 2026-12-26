@@ -40,7 +40,7 @@ function freezeTile(mesh, intersectsTile) {
   mesh.boundingSphere = mesh.boundingBox.getBoundingSphere(new T.Sphere());
   mesh.intersectsFrustum = intersectsTile;
 }
-function section(start, mats, train, intersectsTile) {
+function* section(start, mats, train, intersectsTile) {
   // A cross-section shares the same curve, elevation and grade across its
   // rails, fasteners, walls and catenary. Discard this cache after building.
   const samples = new Map();
@@ -93,8 +93,15 @@ function section(start, mats, train, intersectsTile) {
     dummy.updateMatrix();
     const key = (exterior ? "outside" : "bore") + finish + shape.id;
     if (!batches.has(key))
-      batches.set(key, { shape, finish, exterior, items: [] });
-    batches.get(key).items.push([dummy.matrix.clone(), color]);
+      batches.set(key, { shape, finish, exterior, items: [], details: [] });
+    // Keep small opaque fittings at the end of each instance buffer.
+    // Long rails, wires, signs and lit surfaces stay visible at all distances.
+    const batch = batches.get(key);
+    const small =
+      shape === cube &&
+      finish === "plain" &&
+      Math.max(Math.abs(w), Math.abs(h), Math.abs(d)) <= 0.75;
+    (small ? batch.details : batch.items).push([dummy.matrix.clone(), color]);
   }
   const districtType = district(start + 50);
   function post(s, side, station) {
@@ -299,6 +306,7 @@ function section(start, mats, train, intersectsTile) {
       put(x, h, s - 0.076, 0.66, 1.1, 1, white, kind, 0, 0, flat);
     }
   for (let i = 0; i < 100; i += 5) {
+    yield;
     const s = start + i + 2.5;
     const { spread, platform: atPlatform, offset } = layout(s);
     const wide = spread > 0;
@@ -378,6 +386,7 @@ function section(start, mats, train, intersectsTile) {
     }
   }
 
+  yield;
   wayside(start, put);
   if (river) bridge(start, river, put);
   if (!inside && !river) {
@@ -459,7 +468,11 @@ function section(start, mats, train, intersectsTile) {
         plant(put, x, -8.52, s, districtType, rand);
       }
     }
-    for (const parcel of parcels) drawBuilding(parcel, put);
+    for (const parcel of parcels) {
+      yield;
+      drawBuilding(parcel, put);
+    }
+    yield;
     drawRoads(start, group, mats.road, put);
   }
   exterior = true;
@@ -551,26 +564,38 @@ function section(start, mats, train, intersectsTile) {
         );
       }
     }
+  for (const mesh of group.children) {
+    yield;
+    freezeTile(mesh, intersectsTile);
+  }
   const tint = new T.Color();
-  for (const { shape, finish, exterior, items } of batches.values()) {
+  const lod = [];
+  for (const { shape, finish, exterior, items, details } of batches.values()) {
+    yield;
+    const far = items.length;
+    for (const detail of details) items.push(detail);
     const mesh = new T.InstancedMesh(
       shape,
       exterior ? mats[finish] : mats.bore[finish],
       items.length,
     );
-    items.forEach(([m, c], j) => {
+    if (details.length) lod.push({ mesh, far, full: items.length });
+    for (let j = 0; j < items.length; j++) {
+      if (j && j % 256 === 0) yield;
+      const [m, c] = items[j];
       mesh.setMatrixAt(j, m);
       mesh.setColorAt(j, tint.set(c));
-    });
+    }
     // Sunlight cannot reach the interior of a long bore. Keep its geometry
     // out of the sun's shadow pass except on tiles touching a portal.
     mesh.castShadow =
       (exterior || portalTile) &&
       ["plain", "office", "home", "concrete"].includes(finish);
     mesh.receiveShadow = finish !== "tree";
+    freezeTile(mesh, intersectsTile);
     group.add(mesh);
   }
-  group.children.forEach((mesh) => freezeTile(mesh, intersectsTile));
+  group.userData.lod = lod;
   group.matrixAutoUpdate = false;
   group.matrixWorldAutoUpdate = false;
   return group;
@@ -722,7 +747,22 @@ export function line(scene, rig) {
       frustum.intersectsBox(this.boundingBox)
     );
   }
-  let lastService, lastWindowLight;
+  let lastService, lastWindowLight, pending;
+  // Finish synchronously on initial load or after a jump. During normal
+  // running the next tile has a full 100 m of travel to complete.
+  function advance(job, deadline = Infinity) {
+    do {
+      const step = job.builder.next();
+      if (step.done) {
+        job.group = step.value;
+        job.builder = null;
+        return;
+      }
+    } while (performance.now() < deadline);
+  }
+  function begin(x, train) {
+    return { x, builder: section(x, mats, train, intersectsTile) };
+  }
   return (train, dt, sameScene = false) => {
     if (sameScene) {
       snowSceneUpdate(train, dt);
@@ -735,6 +775,7 @@ export function line(scene, rig) {
           m.isInstancedMesh ? m.dispose() : m.geometry.dispose(),
         );
       }
+      pending = null;
       chunks.clear();
       lastService = train.service;
     }
@@ -779,7 +820,9 @@ export function line(scene, rig) {
     behind(base - 300);
     for (let x = base - 300; x <= base + 1100; x += 100)
       if (!chunks.has(x)) {
-        let g = section(x, mats, train, intersectsTile);
+        const job = pending?.x === x ? pending : begin(x, train);
+        if (!job.group) advance(job);
+        const g = job.group;
         scene.add(g);
         chunks.set(x, g);
       }
@@ -791,6 +834,18 @@ export function line(scene, rig) {
         );
         chunks.delete(x);
       }
+    const next = base + 1200;
+    if (pending?.x !== next) pending = begin(next, train);
+    if (!pending.group) advance(pending, performance.now() + 0.6);
+    for (const [x, g] of chunks) {
+      const distant = x - s > 350;
+      if (g.userData.distant === distant) continue;
+      g.userData.distant = distant;
+      for (const { mesh, far, full } of g.userData.lod) {
+        mesh.count = distant ? far : full;
+        mesh.visible = mesh.count > 0;
+      }
+    }
     const dx = routeOffset(s, train);
     rig.position.set(
       X(s) + dx * Math.cos(yaw(s)),
