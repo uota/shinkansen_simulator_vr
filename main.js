@@ -1,4 +1,5 @@
 import * as T from "three";
+import { diagrams } from "./service.js";
 import { Train, emergencyNotch } from "./train.js";
 import { cab } from "./cab.js";
 import { line } from "./line.js";
@@ -73,12 +74,21 @@ function restart() {
   for (const option of Array.from(start.options).slice(5, 7))
     option.disabled = short;
   if (start.selectedOptions[0].disabled) start.selectedIndex = 0;
-  train = new Train(start.selectedIndex, $("#service").value);
+  train = new Train(
+    start.selectedIndex,
+    $("#service").value,
+    $("#diagram").value,
+  );
   $("#service").blur();
   $("#start").blur();
   pause(false);
   activate();
 }
+$("#diagram").onchange = () => {
+  $("#weather").value = diagrams[$("#diagram").value].weather;
+  $("#diagram").blur();
+  restart();
+};
 $("#weather").onchange = () => {
   $("#weather").blur();
   activate();
@@ -392,6 +402,7 @@ renderer.setAnimationLoop((now) => {
     }
   }
   if (sameScene && sameView) return;
+  desk.refreshSide(train);
   // Snow, rain and the driver's gaze do not move any shadow casters.
   renderer.shadowMap.autoUpdate = !sameScene;
   const windowLight = move(train, weatherStep, sameScene);

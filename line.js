@@ -302,8 +302,8 @@ function* section(start, mats, train, intersectsTile) {
       put(x + 0.44, 2.2, s, 0.18, 4.4, 0.18, 0x828787, "plain", 0, 0, round);
       for (const dy of [-0.28, 0.28])
         put(x + 0.22, h + dy, s, 0.53, 0.05, 0.06, iron);
-      put(x, h, s - 0.052, 0.66, 1.1, 0.04, iron);
-      put(x, h, s - 0.076, 0.66, 1.1, 1, white, kind, 0, 0, flat);
+      // One textured solid avoids depth competition with a grey backing plate.
+      put(x, h, s - 0.056, 0.66, 1.1, 0.04, white, kind);
     }
   for (let i = 0; i < 100; i += 5) {
     yield;

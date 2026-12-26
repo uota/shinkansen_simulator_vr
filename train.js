@@ -1,4 +1,11 @@
-import { pass, end, schedule, serviceLimits, leadingRear } from "./service.js";
+import {
+  diagrams,
+  pass,
+  end,
+  schedule,
+  serviceLimits,
+  leadingRear,
+} from "./service.js";
 export { pass, end, lineEnd } from "./service.js";
 const fullService = 7;
 export const emergencyNotch = fullService + 1;
@@ -59,40 +66,66 @@ export function height(s) {
   return 18 * (1 - Math.cos(((s - 2500) * Math.PI) / 5000));
 }
 export const grade = (s) => 500 * (height(s + 1) - height(s - 1));
+// Game-specific onboard curves. Store squared speed at 10 m intervals so
+// interpolation preserves constant acceleration within each interval.
+const curves = new Map();
+const spacing = 10;
+function trainSlope(s) {
+  return (9.81 * (height(s) - height(s - 250))) / 250;
+}
+function brakingTable(point, target) {
+  const key = point * 100 + target;
+  if (curves.has(key)) return curves.get(key);
+  const squared = [(target / 3.6) ** 2];
+  while (squared.at(-1) < (320 / 3.6) ** 2) {
+    const s = point - (squared.length - 0.5) * spacing;
+    const rate = (target === 75 ? 0.43 : 0.36) + trainSlope(s);
+    squared.push(squared.at(-1) + 2 * rate * spacing);
+  }
+  curves.set(key, squared);
+  return squared;
+}
+function superviseTarget(result, s, point, target) {
+  const offset = Math.max(0, point - s) / spacing;
+  if (offset > 2000) return;
+  const table = brakingTable(point, target);
+  const i = Math.floor(offset);
+  if (i + 1 >= table.length) return;
+  const delta = table[i + 1] - table[i];
+  const cap = Math.sqrt(table[i] + delta * (offset - i)) * 3.6;
+  if (cap < result.cap)
+    Object.assign(result, { cap, target, point, rate: delta / (2 * spacing) });
+}
 export function pattern(s, profile = limits) {
   let cap = profile[0][1],
     target = 0,
-    point = profile.at(-1)[0],
-    rate = 0,
-    upcoming = false;
+    point = profile.at(-1)[0];
   for (const [x, v] of profile) {
     if (x <= s) {
       cap = v;
       continue;
     }
-    if (!upcoming) {
-      target = v;
-      point = x;
-      upcoming = true;
-    }
-    // The vehicle estimates a speed envelope from each lower limit.
-    const a = v === 0 ? 0.36 : 0.43;
-    const curve = Math.sqrt((v / 3.6) ** 2 + 2 * a * (x - s)) * 3.6;
-    if (curve < cap) {
-      cap = curve;
-      target = v;
-      point = x;
-      rate = a;
-    }
+    target = v;
+    point = x;
+    break;
   }
-  return { cap, target, point, rate };
+  const result = { cap, target, point, rate: 0 };
+  // The next 75 km/h entry point gates the station stop pattern.
+  for (const [x, v] of profile) {
+    if (x <= s || (v !== 75 && v !== 0)) continue;
+    superviseTarget(result, s, x, v);
+    break;
+  }
+  return result;
 }
 export class Train {
-  constructor(mode = 0, service = "short") {
+  constructor(mode = 0, service = "short", diagram = "standard") {
     const start = starts[mode];
     const { s, speed, elapsed } = start;
     this.service = service;
-    this.calls = schedule(service);
+    this.diagram = diagrams[diagram];
+    this.weather = this.diagram.weather;
+    this.calls = schedule(service, diagram);
     this.callIndex = this.calls.findIndex((call) => call.s >= s);
     if (this.callIndex < 0) throw new RangeError("開始位置が運転区間外です");
     this.profile = serviceLimits(this.calls, this.callIndex);
@@ -107,6 +140,15 @@ export class Train {
         : service === "express"
           ? (start.expressTime ?? elapsed)
           : elapsed;
+    if (mode && diagram !== "standard") {
+      // Leave enough time from each practice start to the next timing point.
+      const remaining = {
+        express: [0, 195, diagram === "morning" ? 85 : 120, 20, 18, 385, 210],
+        short: [0, 195, 210, 20, 85],
+        local: [0, 350, 210, 120, 85, 390, 210],
+      }[service][mode];
+      if (remaining !== undefined) this.time = this.call.due - remaining;
+    }
     if (mode)
       this.v = Math.min(this.v, Math.max(0, this.supervision(s).cap - 2) / 3.6);
     this.resetUntil = 0;
@@ -139,14 +181,17 @@ export class Train {
   supervision(s) {
     const result = pattern(s, this.profile);
     if (this.service === "express") {
-      const boundary = Math.floor(leadingRear(this.time) / 1000) * 1000 - 200;
-      const permitted = 3.6 * Math.sqrt(0.72 * Math.max(0, boundary - s));
-      if (permitted < result.cap)
-        return { cap: permitted, target: 0, point: boundary, rate: 0.36 };
+      const boundary = Math.floor(this.leadingRear / 1000) * 1000 - 200;
+      // A restrictive block has one stop curve, without a station handover.
+      superviseTarget(result, s, boundary, 0);
     }
     return result;
   }
+  get leadingRear() {
+    return leadingRear(this.time + this.diagram.lead);
+  }
   get originTime() {
+    if (this.diagram.origin !== undefined) return this.diagram.origin;
     return timetable.departure + (this.weather === "night" ? 43200 : 0);
   }
   get now() {
@@ -184,6 +229,18 @@ export class Train {
       !this.eb &&
       this.v > 1 &&
       this.speed > this.supervision(this.s + this.v * 6).cap
+    );
+  }
+  get manualApproach() {
+    const remaining = this.call.s - this.s;
+    return (
+      this.call.stop &&
+      remaining > 0 &&
+      remaining <= 1000 &&
+      this.speed > 0 &&
+      this.speed <= 75 &&
+      !this.auto &&
+      !this.eb
     );
   }
   get status() {
@@ -290,7 +347,7 @@ export class Train {
       );
     const drag =
       0.009 + 0.000015 * this.v * this.v * (1 + (0.32 * covered) / length);
-    const slope = (9.81 * (height(this.s) - height(this.s - length))) / length;
+    const slope = trainSlope(this.s);
     // Optional simulator aid. Drop out before the falling ATC envelope.
     if (
       this.eb ||

@@ -1,7 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { surface, gradient } from "./surfaces.js";
-import { leadingRear } from "./service.js";
 import { approaching, carLength } from "./route.js";
 import { height } from "./train.js";
 import { yaw, X, cant } from "./land.js";
@@ -291,7 +290,7 @@ export function traffic(scene) {
   return (t) => {
     const other = approaching(t);
     glow.opacity = other ? T.MathUtils.smoothstep(other.delta, 0, 16) : 0;
-    const rear = leadingRear(t.time);
+    const rear = t.leadingRear;
     for (let i = 0; i < coaches.length; i++) {
       const coach = coaches[i];
       coach.visible = !!other;

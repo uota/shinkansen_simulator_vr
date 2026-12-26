@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { grade, clockText, emergencyNotch } from "./train.js";
 import { pressureAngle, pressureDivisions, maxPressure } from "./pressure.js";
 import { serviceNames } from "./service.js";
+
 export function cab(rig) {
   const black = 0x161b20,
     gray = 0x465057,
@@ -29,12 +30,16 @@ export function cab(rig) {
         : new RoundedBoxGeometry(w, h, d, bevel > 0.01 || c.map ? 2 : 1, bevel);
     return mesh(geometry, c, x, y, z, parent);
   }
-  function display(x, y, z, w, h, width = 768, parent) {
+  function display(x, y, z, w, h, width = 768, parent, resolution = width) {
     const el = document.createElement("canvas");
-    el.width = width;
-    el.height = Math.round((width * h) / w);
+    const scale = resolution / width;
+    el.width = resolution;
+    el.height = Math.round((resolution * h) / w);
     let ctx = el.getContext("2d"),
       map = new T.CanvasTexture(el);
+    ctx.scale(scale, scale);
+    // Keep trilinear mipmaps for distant and oblique views in the headset.
+    if (scale < 1) map.magFilter = T.NearestFilter;
     map.colorSpace = T.SRGBColorSpace;
     map.anisotropy = 4;
     const panel = mesh(
@@ -45,17 +50,40 @@ export function cab(rig) {
       z,
       parent,
     );
+    // Threshold text coverage once per changed LCD, before texture filtering.
+    // Keep readback on a CPU canvas, separate from the graphics and backlight.
+    const text =
+      scale < 1
+        ? el.cloneNode().getContext("2d", { willReadFrequently: true })
+        : ctx;
+    if (text !== ctx) text.scale(scale, scale);
     function write(t, a, b, size, color = "#eaf4ff", align = "left") {
-      ctx.fillStyle = color;
-      ctx.textAlign = align;
-      ctx.font = "bold " + size + 'px "Yu Gothic UI",sans-serif';
-      ctx.fillText(t, a, b);
+      text.fillStyle = color;
+      text.textAlign = align;
+      text.font = "bold " + size + 'px "Yu Gothic UI",sans-serif';
+      text.fillText(t, a, b);
+    }
+    function update() {
+      if (text !== ctx) {
+        const { width, height } = el;
+        const layer = text.getImageData(0, 0, width, height);
+        const data = layer.data;
+        for (let i = 3; i < data.length; i += 4)
+          data[i] = data[i] >= 128 ? 255 : 0;
+        text.putImageData(layer, 0, 0);
+        ctx.save();
+        ctx.resetTransform();
+        ctx.drawImage(text.canvas, 0, 0);
+        ctx.restore();
+        text.clearRect(0, 0, width / scale, height / scale);
+      }
+      map.needsUpdate = true;
     }
     function rect(a, b, w, h, c) {
       ctx.fillStyle = c;
       ctx.fillRect(a, b, w, h);
     }
-    return { write, rect, panel, map };
+    return { write, update, rect, panel, map };
   }
   const weather = interior({ rig, mesh, box, display });
   function group(x, y, z, turn = 0, pitch = 0) {
@@ -217,6 +245,7 @@ export function cab(rig) {
       h,
       node === right ? 600 : w < 0.15 ? 250 : 768,
       node,
+      node === right ? 480 : w < 0.15 ? 250 : 576,
     );
   }
   const aux = group(0.897, 2.795, -0.687, -0.86, -0.29);
@@ -629,26 +658,36 @@ export function cab(rig) {
     const key = [t.doorsOpen, t.speed > 0, mr, bc].join("/");
     if (systems.printed === key) return;
     systems.printed = key;
-    systems.rect(0, 0, 768, 570, "#10182a");
-    systems.rect(0, 0, 768, 68, "#24498e");
-    systems.write("車両状態　　10両編成", 26, 48, 36);
+    const { rect: r, write: w } = systems;
+    r(0, 0, 768, 566, "#050b14");
+    r(0, 0, 768, 65, "#163476");
+    w("車両情報", 24, 46, 36);
+    w("１０両編成", 740, 46, 30, white, "right");
     for (let j = 0; j < 10; j++) {
-      systems.rect(27 + j * 72, 145, 66, 68, "#bec9d8");
-      systems.write(String(10 - j), 60 + j * 72, 192, 31, "#101429", "center");
-      systems.rect(27 + j * 72, 220, 66, 12, t.doorsOpen ? yellow : mint);
+      const x = 26 + j * 72;
+      r(x, 113, 66, 72, "#c7d6dd");
+      w(10 - j, x + 33, 164, 39, "#0b1420", "center");
+      r(x, 192, 66, 15, t.doorsOpen ? yellow : mint);
     }
-    systems.write(
-      (t.doorsOpen ? "戸開　　" : "戸閉　　") +
-        (t.speed > 0 ? "走行中" : "停止中") +
-        "　　　　DS-ATC",
-      28,
-      309,
-      36,
-      mint,
+    w(
+      t.doorsOpen ? "戸 開" : "戸 閉",
+      30,
+      266,
+      35,
+      t.doorsOpen ? yellow : mint,
     );
-    systems.write("元空気だめ圧　" + mr + " kPa", 28, 405, 38);
-    systems.write("ブレーキ圧　　" + bc + " kPa", 28, 490, 38);
-    systems.map.needsUpdate = true;
+    w(t.speed > 0 ? "走行中" : "停止中", 380, 266, 35, white, "center");
+    w("DS-ATC", 740, 266, 35, mint, "right");
+    r(24, 295, 720, 2, "#687582");
+    function pressureBar(y, label, value, max, color) {
+      w(label, 28, y, 35);
+      w(value + " kPa", 738, y, 40, color, "right");
+      r(28, y + 16, 710, 20, "#293949");
+      r(28, y + 16, 710 * Math.min(1, value / max), 20, color);
+    }
+    pressureBar(377, "元空気だめ圧", mr, 1000, "#58caff");
+    pressureBar(490, "ブレーキ圧", bc, 500, yellow);
+    systems.update();
   }
   function refreshGauge(t) {
     const braking = !t.eb && !!(t.auto || t.b);
@@ -680,7 +719,11 @@ export function cab(rig) {
   function refreshMain(t) {
     const { cap, target, point } = t.supervision(t.s),
       warn = !!(t.auto || t.eb);
-    const status = t.warning ? "減速予告" : t.status;
+    const status = t.warning
+      ? "減速予告"
+      : t.manualApproach
+        ? "手動制動"
+        : t.status;
     const distance = Math.max(0, Math.round(point - t.s));
     const key = [
       status,
@@ -697,41 +740,57 @@ export function cab(rig) {
     if (main.printed === key) return;
     main.printed = key;
     const { write: w, rect: r } = main;
-    r(0, 0, 768, 420, bg);
-    w("DS-ATC", 26, 48, 31, mint);
-    w(status, 380, 49, 34, warn ? red : t.warning ? yellow : mint, "center");
-    w("照査 " + Math.floor(cap), 737, 49, 34, yellow, "right");
-    for (let i = 0; i <= 360; i += 10) {
-      let x = 42 + 1.88 * i;
-      r(x, 123, 2, i % 50 ? 12 : 24, white);
-      if (i % 50 === 0) w(i, x, 114, 24, white, "center");
+    const face = "#03070b",
+      line = "#687989",
+      cyan = "#58dcff";
+    r(0, 0, 768, 404, face);
+    r(12, 10, 165, 52, "#173776");
+    w("DS-ATC", 94, 48, 33, white, "center");
+    w(status, 353, 49, 35, warn ? red : t.warning ? yellow : mint, "center");
+    r(531, 10, 225, 52, yellow);
+    w("信号", 544, 47, 29, face);
+    w(Math.floor(cap), 737, 53, 49, face, "right");
+    const xFor = (v) => 42 + Math.min(360, v) * 1.9;
+    for (let i = 0; i <= 360; i += 5) {
+      const x = xFor(i),
+        h = i % 50 === 0 ? 29 : i % 10 === 0 ? 18 : 9;
+      r(x - 1, 144 - h, i % 50 === 0 ? 4 : 2, h, white);
+      if (i % 50 === 0) w(i, x, 107, 28, white, "center");
     }
-    r(42, 150, 677, 42, "#263944");
-    r(42, 150, t.speed * 1.88, 42, "#188efa");
-    r(42, 199, cap * 1.88, 10, mint);
-    r(42 + cap * 1.88, 126, 7, 88, yellow);
-    w(Math.round(t.speed), 385, 314, 101, white, "center");
-    w("km/h", 485, 309, 29);
+    r(42, 148, 684, 31, "#243343");
+    r(42, 148, xFor(t.speed) - 42, 31, cyan);
+    const marker = xFor(cap);
+    r(marker - 3, 117, 6, 76, yellow);
+    for (let i = 0; i < 15; i++) r(marker - i, 181 + i, 2 * i + 1, 1, yellow);
+    r(12, 206, 744, 2, line);
+    // Fixed digit positions keep the speed steady across numeral changes.
+    const digits = String(Math.round(t.speed)).padStart(3);
+    for (let i = 0; i < 3; i++)
+      w(digits[i], 294 + i * 74, 318, 126, white, "center");
+    w("km/h", 490, 314, 31, white);
     w(
-      t.eb ? "非常" : "B " + t.b,
-      35,
-      306,
-      47,
+      t.eb ? "非常" : "B" + t.b,
+      101,
+      300,
+      55,
       t.eb ? red : t.b ? yellow : white,
-    );
-    w("P " + t.p, 730, 306, 47, mint, "right");
-    w(
-      "次の速度制限   " + target + " km/h     " + distance + " m",
-      384,
-      372,
-      29,
-      white,
       "center",
     );
-
-    main.map.needsUpdate = true;
+    w("P" + t.p, 667, 300, 55, mint, "center");
+    r(12, 335, 744, 2, line);
+    w("目標", 28, 383, 31, cyan);
+    w(target + " km/h", 315, 384, 37, white, "right");
+    w("残距離", 379, 383, 30, cyan);
+    w(distance + " m", 741, 384, 37, white, "right");
+    main.update();
   }
+  let sideTrain, sideTick;
   function refreshSide(t) {
+    // Align both updates per second to the displayed clock, even at uneven FPS.
+    const tick = Math.floor(t.now * 2);
+    if (sideTrain === t && sideTick === tick) return;
+    sideTrain = t;
+    sideTick = tick;
     const call = t.call;
     const rows = [[call.stop ? "到着" : "通過", call.due, call.actual]];
     if (call.depart !== null) rows.push(["発車", call.depart, call.left]);
@@ -756,31 +815,35 @@ export function cab(rig) {
     ].join("/");
     if (side.printed === key) return;
     side.printed = key;
-    side.rect(0, 0, 600, 410, bg);
-    side.write("現在時刻", 24, 53, 29, mint);
-    side.write(time, 571, 56, 51, white, "right");
-    side.rect(22, 77, 556, 2, "#49707b");
-    side.write(call.name + (call.stop ? " 停車" : " 通過"), 22, 129, 29);
-    side.write(distance + " m", 575, 138, 45, yellow, "right");
+    const { rect: r, write: w } = side;
+    r(0, 0, 600, 409, "#060c16");
+    r(0, 0, 600, 66, "#163476");
+    w("運行情報", 18, 46, 34);
+    w(time, 580, 51, 49, white, "right");
+    w(call.name, 18, 120, 37);
+    w(call.stop ? "停車" : "通過", 146, 119, 29, call.stop ? yellow : mint);
+    w(distance + " m", 582, 121, 42, yellow, "right");
+    r(12, 145, 576, 45, "#293e58");
+    w("駅・扱い", 24, 178, 26);
+    w("計画", 292, 178, 26, white, "center");
+    w("実績", 490, 178, 26, white, "center");
     rows.forEach(([label, planned, actual], i) => {
-      const y = 211 + i * 67;
-      side.write(label, 23, y, 29);
-      side.write(clockText(t.originTime + planned), 173, y, 36, white);
-      if (actual !== null)
-        side.write(
-          "実 " + clockText(t.originTime + actual),
-          574,
-          y,
-          26,
-          mint,
-          "right",
-        );
+      const y = 236 + i * 65;
+      r(12, y + 17, 576, 2, "#475968");
+      w(label, 22, y, 29);
+      w(clockText(t.originTime + planned), 292, y, 34, white, "center");
+      w(
+        actual === null ? "--:--:--" : clockText(t.originTime + actual),
+        490,
+        y,
+        34,
+        actual === null ? "#94a6b5" : mint,
+        "center",
+      );
     });
-    side.rect(22, 305, 556, 2, "#49707b");
-    side.write("勾配 " + slope + " ‰", 24, 358, 26);
-    side.write(acceleration + " km/h/s", 566, 358, 27, white, "right");
-
-    side.map.needsUpdate = true;
+    w("勾配 " + slope + " ‰", 20, 376, 29);
+    w(acceleration + " km/h/s", 580, 376, 29, white, "right");
+    side.update();
   }
   let displayedTrain,
     nextDisplay = 0;
@@ -799,7 +862,6 @@ export function cab(rig) {
       displayedTrain = t;
       nextDisplay = now + 500;
       refreshMain(t);
-      refreshSide(t);
       refreshSystems(t);
       refreshGauge(t);
     }
@@ -898,6 +960,7 @@ export function cab(rig) {
   for (const mat of paint) mat.color.multiplyScalar(0.72);
   return {
     refresh,
+    refreshSide,
     buttons,
     handles,
     weather(train, dt, windowLight) {

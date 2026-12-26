@@ -6,7 +6,35 @@ export const serviceNames = {
   express: "速達",
   local: "各駅停車",
 };
-export function schedule(service) {
+// Times in seconds from departure, including intermediate dwell.
+export const diagrams = {
+  standard: { weather: "day", lead: 0 },
+  morning: {
+    weather: "day",
+    origin: 7 * 3600 + 10 * 60,
+    lead: 320,
+    express: [485, 845, 1215],
+    short: [485, 990],
+    local: [640, 675, 1310, 1345, 1830],
+  },
+  evening: {
+    weather: "dusk",
+    origin: 17 * 3600 + 30 * 60,
+    lead: 175,
+    express: [495, 900, 1310],
+    short: [495, 1005],
+    local: [645, 680, 1320, 1355, 1845],
+  },
+  wet: {
+    weather: "rain",
+    origin: 13 * 3600 + 45 * 60,
+    lead: 110,
+    express: [510, 940, 1375],
+    short: [510, 1025],
+    local: [655, 690, 1340, 1375, 1870],
+  },
+};
+export function schedule(service, diagram = "standard") {
   const local = service === "local";
   // Distances refer to the stopping marker or the timing point on the through track.
   const calls = [
@@ -33,6 +61,14 @@ export function schedule(service) {
       due: local ? 1900 : 1505,
       depart: null,
     });
+  const times = diagrams[diagram][service];
+  if (times) {
+    let i = 0;
+    for (const call of calls) {
+      call.due = times[i++];
+      if (call.depart !== null) call.depart = times[i++];
+    }
+  }
   return calls.map((call) => ({ ...call, actual: null, left: null }));
 }
 export function serviceLimits(calls, current = 0) {
@@ -45,8 +81,8 @@ export function serviceLimits(calls, current = 0) {
   for (let i = 0; i < calls.length; i++) {
     const call = calls[i];
     if (!call.stop) continue;
-    profile.push([call.s - 3500, 160], [call.s - 1000, 75]);
-    if (i >= current) profile.push([call.s - 300, 30], [call.s, 0]);
+    profile.push([call.s - 1000, 75]);
+    if (i >= current) profile.push([call.s, 0]);
     if (call.depart !== null)
       profile.push(
         [call.s + 680, 160],

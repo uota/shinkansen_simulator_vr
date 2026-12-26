@@ -69,7 +69,7 @@ test("ATC emergency does not move the handle and requires a brake notch to reset
   assert.ok(!t.eb);
   assert.equal(t.b, 1);
 });
-test("station approach tracks successive patterns", () => {
+test("station approach uses two brake applications with a manual window", () => {
   let t = new Train(2),
     applications = 0;
   for (let i = 0; i < 25000; i++) {
@@ -78,7 +78,7 @@ test("station approach tracks successive patterns", () => {
     if (t.auto && !prev) applications++;
     assert.ok(!t.eb && t.speed < pattern(t.s).cap + 2);
   }
-  assert.equal(applications, 4);
+  assert.equal(applications, 2);
   assert.equal(t.v, 0);
   assert.ok(Math.abs(t.s - end) < 1);
 });
@@ -126,4 +126,58 @@ test("preceding service releases occupied blocks as its rear clears", () => {
   assert.equal(t.supervision(60800).cap, 0);
   t.time += 140;
   assert.ok(t.supervision(60800).cap > 150);
+});
+
+for (const diagram of ["morning", "evening", "wet"]) {
+  test(diagram + " timetable is reachable at line speed", () => {
+    for (const service of ["express", "local", "short"]) {
+      const t = new Train(0, service, diagram);
+      const departure = t.originTime;
+      t.weather = "night";
+      assert.equal(t.originTime, departure);
+      t.b = 0;
+      let high = 0;
+      for (let i = 0; i < 200000 && t.arrivedAt === null; i++) {
+        if (t.block) t.control("cut");
+        if (!t.auto && t.speed < t.supervision(t.s).cap - 1) t.control("up");
+        t.step(0.01);
+        if (t.speed >= 300) high++;
+        assert.ok(!t.eb);
+      }
+      for (const call of t.calls)
+        assert.ok(
+          call.actual !== null && call.actual <= call.due,
+          service + " " + call.name,
+        );
+      if (diagram === "morning" && service === "express")
+        assert.ok(high > 60000);
+    }
+  });
+}
+
+test("station entry hands over at 75 and protects the marker without a 30 plateau", () => {
+  const t = new Train(2);
+  assert.equal(t.supervision(end - 5700).target, 75);
+  assert.equal(t.supervision(end - 1000).cap, 75);
+  assert.equal(t.supervision(end - 1000).target, 0);
+  assert.ok(t.supervision(end - 300).cap > 30);
+  for (let i = 0; i < 25000 && !t.manualApproach; i++) t.step(0.01);
+  assert.ok(t.manualApproach && t.speed <= 75 && !t.auto);
+  t.control("apply");
+  const before = t.speed;
+  run(t, 3);
+  assert.ok(!t.auto && t.speed < before);
+});
+test("a preceding train imposes one continuous stop curve", () => {
+  const t = new Train(0, "express");
+  t.time = 907;
+  let last = 321;
+  for (let s = 53000; s <= 60800; s += 10) {
+    const { cap, target, point } = t.supervision(s);
+    assert.equal(target, 0);
+    assert.equal(point, 60800);
+    assert.ok(cap < last);
+    last = cap;
+  }
+  assert.equal(last, 0);
 });
