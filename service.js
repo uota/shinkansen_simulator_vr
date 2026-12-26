@@ -1,6 +1,10 @@
 export const pass = 31100,
   end = 62000,
   lineEnd = 80000;
+// Route geometry, in metres. The protection point is beyond the platform.
+export const platformHalf = 205,
+  markerOffset = 125;
+export const protectionOffset = platformHalf - markerOffset + 10;
 export const serviceNames = {
   short: "区間速達",
   express: "速達",
@@ -40,14 +44,14 @@ export function schedule(service, diagram = "standard") {
   const calls = [
     {
       name: "中間駅",
-      s: local ? pass + 125 : pass,
+      s: local ? pass + markerOffset : pass,
       stop: local,
       due: local ? 665 : 540,
       depart: local ? 700 : null,
     },
     {
       name: "中央駅",
-      s: service === "express" ? end - 125 : end,
+      s: service === "express" ? end - markerOffset : end,
       stop: service !== "express",
       due: local ? 1360 : service === "short" ? 1065 : 1030,
       depart: local ? 1395 : null,
@@ -82,7 +86,7 @@ export function serviceLimits(calls, current = 0) {
     const call = calls[i];
     if (!call.stop) continue;
     profile.push([call.s - 1000, 75]);
-    if (i >= current) profile.push([call.s, 0]);
+    if (i >= current) profile.push([call.s + protectionOffset, 0]);
     if (call.depart !== null)
       profile.push(
         [call.s + 680, 160],

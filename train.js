@@ -1,5 +1,6 @@
 import {
   diagrams,
+  protectionOffset,
   pass,
   end,
   schedule,
@@ -161,11 +162,14 @@ export class Train {
     this.b = mode ? 0 : 4;
     this.a = 0;
     this.auto = false;
-    this.eb = false;
+    this.atcEmergency = false;
     this.block = false;
     this.bc = (this.b / fullService) * 0.4;
     this.mr = 0.86;
     this.compressor = false;
+  }
+  get eb() {
+    return this.atcEmergency || this.b === emergencyNotch;
   }
   get call() {
     return this.calls[this.callIndex];
@@ -232,6 +236,11 @@ export class Train {
       this.speed > this.supervision(this.s + this.v * 6).cap
     );
   }
+  get overrun() {
+    return (
+      this.call.stop && this.call.actual === null && this.s > this.call.s + 2
+    );
+  }
   get manualApproach() {
     const remaining = this.call.s - this.s;
     return (
@@ -246,6 +255,7 @@ export class Train {
   }
   get status() {
     if (this.eb) return "非常制動";
+    if (this.overrun) return "停止位置超過";
     return this.arrivedAt !== null
       ? "終着・戸開"
       : this.doorsOpen
@@ -291,8 +301,7 @@ export class Train {
     if (k === "reset") {
       this.resetUntil = this.time + 0.22;
       if (!this.v && !this.p && this.b >= 1) {
-        this.eb = false;
-        // Release the handle latch into full service, never directly into coast.
+        this.atcEmergency = false;
         if (this.b === emergencyNotch) this.b = fullService;
       }
     }
@@ -302,6 +311,7 @@ export class Train {
       this.supervision(this.s).cap > 0 &&
       !this.b &&
       !this.eb &&
+      !this.overrun &&
       this.s < this.destination &&
       !this.doorsOpen &&
       this.arrivedAt === null
@@ -311,9 +321,8 @@ export class Train {
     if (k === "apply") {
       this.p = 0;
       this.b = Math.min(emergencyNotch, this.b + 1);
-      if (this.b === emergencyNotch) this.eb = true;
     }
-    if (k === "release" && !this.eb) this.b = Math.max(0, this.b - 1);
+    if (k === "release") this.b = Math.max(0, this.b - 1);
     if (!this.p) this.block = false;
   }
   step(dt) {
@@ -334,8 +343,14 @@ export class Train {
     }
     const { cap, rate } = this.supervision(this.s);
     const error = this.speed - cap;
-    if (error > 8 || (this.s > this.destination + 2 && this.v > 0))
-      this.eb = true;
+    if (
+      error > 8 ||
+      (call.stop &&
+        call.actual === null &&
+        this.s > call.s + protectionOffset + 2 &&
+        this.v > 0)
+    )
+      this.atcEmergency = true;
     if (error > 0 || (cap === 0 && this.v > 0)) this.auto = true;
     if (error < -2 || !this.v) this.auto = false;
     if ((this.auto || this.eb) && this.p) this.block = true;

@@ -28,7 +28,7 @@ test("ATC speed supervision and traction reset", () => {
   t.control("cut");
   assert.ok(!t.block);
 });
-test("the notch beyond B7 latches emergency until a stopped reset to B7", () => {
+test("manual emergency releases to B7 while moving and can be reapplied", () => {
   const t = new Train(1);
   t.control("cruise");
   for (let i = 1; i <= 7; i++) {
@@ -42,6 +42,11 @@ test("the notch beyond B7 latches emergency until a stopped reset to B7", () => 
   assert.equal(t.status, "非常制動");
   t.control("apply");
   t.control("release");
+  assert.equal(t.b, 7);
+  assert.ok(!t.eb && t.v > 0);
+  for (let i = 0; i < 7; i++) t.control("release");
+  assert.equal(t.b, 0);
+  for (let i = 0; i < 8; i++) t.control("apply");
   t.control("up");
   t.control("reset");
   assert.ok(t.eb);
@@ -61,6 +66,10 @@ test("ATC emergency does not move the handle and requires a brake notch to reset
   t.step(0.01);
   assert.ok(t.eb);
   assert.equal(t.b, 0);
+  for (let i = 0; i < 8; i++) t.control("apply");
+  for (let i = 0; i < 8; i++) t.control("release");
+  assert.equal(t.b, 0);
+  assert.ok(t.eb);
   run(t, 105);
   t.control("reset");
   assert.ok(t.eb);
@@ -69,6 +78,24 @@ test("ATC emergency does not move the handle and requires a brake notch to reset
   assert.ok(!t.eb);
   assert.equal(t.b, 1);
 });
+// Test driver only: choose a service notch from stopping distance, then
+// release it at departure. The actual simulator leaves this to the player.
+function drive(t) {
+  const remaining = t.call.s - t.s;
+  if (t.call.stop && !t.ready && remaining < 560) {
+    const needed = (t.v * t.v) / (2 * Math.max(0.1, remaining - 0.4 * t.v));
+    const notch = Math.max(
+      1,
+      Math.min(7, Math.round((needed * 7) / (0.78 - (0.16 * t.speed) / 320))),
+    );
+    if (t.b < notch) t.control("apply");
+    if (t.b > notch) t.control("release");
+    return;
+  }
+  if (t.b) t.control("release");
+  if (t.block) t.control("cut");
+  if (!t.auto && t.speed < t.supervision(t.s).cap - 1) t.control("up");
+}
 test("station approach uses two brake applications with a manual window", () => {
   let t = new Train(2),
     applications = 0;
@@ -80,15 +107,27 @@ test("station approach uses two brake applications with a manual window", () => 
   }
   assert.equal(applications, 2);
   assert.equal(t.v, 0);
-  assert.ok(Math.abs(t.s - end) < 1);
+  assert.ok(Math.abs(t.s - (end + 90)) < 1);
+  assert.ok(t.overrun && !t.doorsOpen && t.arrivedAt === null);
+});
+test("manual braking stops at the marker before ATC protection intervenes", () => {
+  const t = new Train(4);
+  assert.equal(t.supervision(end + 80).point, end + 90);
+  assert.ok(t.supervision(end + 80).cap > 0);
+  assert.equal(t.supervision(end + 90).cap, 0);
+  for (let i = 0; i < 15000 && !t.doorsOpen; i++) {
+    if (end - t.s < 560) drive(t);
+    t.step(0.01);
+    assert.ok(!t.auto && !t.eb);
+  }
+  assert.ok(t.doorsOpen && Math.abs(t.s - end) <= 2);
 });
 test("complete route can reach line speed and stop", () => {
   let t = new Train();
   t.b = 0;
   let peak = 0;
   for (let i = 0; i < 100000; i++) {
-    if (t.block) t.control("cut");
-    if (!t.auto && t.speed < pattern(t.s).cap - 1) t.control("up");
+    drive(t);
     t.step(0.01);
     peak = Math.max(peak, t.speed);
     assert.ok(!t.eb);
@@ -103,9 +142,7 @@ for (const service of ["local", "express"]) {
     const train = new Train(0, service);
     train.b = 0;
     for (let i = 0; i < 210000 && train.arrivedAt === null; i++) {
-      if (train.block) train.control("cut");
-      if (!train.auto && train.speed < train.supervision(train.s).cap - 1)
-        train.control("up");
+      drive(train);
       if (train.doorsOpen) assert.equal(train.p, 0);
       train.step(0.01);
       assert.ok(!train.eb);
@@ -138,8 +175,7 @@ for (const diagram of ["morning", "evening", "wet"]) {
       t.b = 0;
       let high = 0;
       for (let i = 0; i < 200000 && t.arrivedAt === null; i++) {
-        if (t.block) t.control("cut");
-        if (!t.auto && t.speed < t.supervision(t.s).cap - 1) t.control("up");
+        drive(t);
         t.step(0.01);
         if (t.speed >= 300) high++;
         assert.ok(!t.eb);

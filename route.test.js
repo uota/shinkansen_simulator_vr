@@ -77,6 +77,7 @@ test("manual operation and ATC take priority over cruise", () => {
   const t = new Train(1);
   t.control("cruise");
   t.s = end - 11000;
+  t.callIndex = 1; // The test jumps past the intermediate timing point.
   let released = false;
   for (let i = 0; i < 28000; i++) {
     t.step(0.01);
@@ -85,5 +86,6 @@ test("manual operation and ATC take priority over cruise", () => {
     assert.ok(!t.eb);
   }
   assert.equal(t.v, 0);
-  assert.ok(Math.abs(t.s - end) < 2);
+  assert.ok(Math.abs(t.s - (end + 90)) < 2);
+  assert.ok(t.overrun && !t.doorsOpen);
 });

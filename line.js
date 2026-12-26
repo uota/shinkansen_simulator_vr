@@ -5,7 +5,13 @@ import { drawBuilding } from "./buildings.js";
 import { asphalt, drawRoads, roadTraffic } from "./roads.js";
 import * as T from "three";
 import { trackwork, stagger } from "./track.js";
-import { boards, layout, routeOffset, numberBoard } from "./stations.js";
+import {
+  stations,
+  boards,
+  layout,
+  routeOffset,
+  numberBoard,
+} from "./stations.js";
 import { height, tunnel, tunnels } from "./train.js";
 import { X, yaw, cant, randomSource, district, buildings } from "./land.js";
 import { wayside } from "./wayside.js";
@@ -64,7 +70,8 @@ function* section(start, mats, train, intersectsTile) {
   const group = new T.Group();
   const inside = tunnel(start + 50);
   const portalTile = portal(start) || portal(start + 100);
-  let exterior = !inside;
+  let exterior = !inside,
+    onPlatform = false;
   function put(
     x,
     y,
@@ -81,6 +88,8 @@ function* section(start, mats, train, intersectsTile) {
     pitch = 0,
     anchor = s,
   ) {
+    if (onPlatform && (finish === "plain" || finish === "concrete"))
+      finish = "platform_" + finish;
     const p = sample(anchor);
     dummy.position.set(
       p.x + x * p.cos - (s - anchor) * p.sin,
@@ -298,6 +307,24 @@ function* section(start, mats, train, intersectsTile) {
         stopTarget(x, s);
         continue;
       }
+      if (kind === "protection") {
+        // A single solid plate avoids a second face competing for depth.
+        put(
+          x,
+          0.94,
+          s + 0.072,
+          0.075,
+          1.96,
+          0.075,
+          0x98958a,
+          "plain",
+          0,
+          0,
+          round,
+        );
+        put(x, 1.87, s, 0.43, 0.43, 0.032, white, kind, Math.PI / 4);
+        continue;
+      }
       const h = 3.48;
       put(x + 0.44, 2.2, s, 0.18, 4.4, 0.18, 0x828787, "plain", 0, 0, round);
       for (const dy of [-0.28, 0.28])
@@ -315,8 +342,11 @@ function* section(start, mats, train, intersectsTile) {
     trackwork(s, put, train);
     for (let side of [-1, 1]) {
       const x = 2.15 + side * (5.25 + spread);
-      if (atPlatform) platform(x + side * 0.73, side, s, i);
-      else if (!inside && !river) {
+      if (atPlatform) {
+        onPlatform = true;
+        platform(x + side * 0.73, side, s, i);
+        onPlatform = false;
+      } else if (!inside && !river) {
         put(x, 0.68, s, 0.21, 1.73, 5.05, 0xa2a6a1, "concrete");
         put(x, 1.58, s, 0.32, 0.12, 5.08, 0xadadab);
         put(x - side * 0.28, 0.22, s, 0.67, 0.58, 5.05, 0x97948f, "concrete");
@@ -590,7 +620,14 @@ function* section(start, mats, train, intersectsTile) {
     // out of the sun's shadow pass except on tiles touching a portal.
     mesh.castShadow =
       (exterior || portalTile) &&
-      ["plain", "office", "home", "concrete"].includes(finish);
+      [
+        "plain",
+        "office",
+        "home",
+        "concrete",
+        "platform_plain",
+        "platform_concrete",
+      ].includes(finish);
     mesh.receiveShadow = finish !== "tree";
     freezeTile(mesh, intersectsTile);
     group.add(mesh);
@@ -686,6 +723,37 @@ export function line(scene, rig) {
       return [key, copy];
     }),
   );
+  // Platforms are straight and parallel to Z. Shade the two rows of canopy
+  // lamps analytically rather than adding a point light every five metres.
+  const platformOrigin = { value: new T.Vector2() },
+    lampPower = { value: 0 };
+  for (const key of ["plain", "concrete"]) {
+    const material = (mats["platform_" + key] = mats[key].clone());
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.platformOrigin = platformOrigin;
+      shader.uniforms.lampPower = lampPower;
+      shader.vertexShader =
+        "uniform vec2 platformOrigin; varying vec3 lampPos;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+        vec3 platformPoint=(instanceMatrix*vec4(position,1.)).xyz;
+        lampPos=vec3(abs(platformPoint.x-platformOrigin.x)-10.98,
+          platformPoint.y-platformOrigin.y, platformPoint.z-instanceMatrix[3].z);`,
+        );
+      shader.fragmentShader =
+        "uniform float lampPower; varying vec3 lampPos;\n" +
+        shader.fragmentShader.replace(
+          "#include <opaque_fragment>",
+          `
+        float pool=1./(1.+0.24*lampPos.x*lampPos.x);
+        float along=1.-0.22*smoothstep(1.1,2.5,abs(lampPos.z));
+        float below=smoothstep(0.95,1.32,lampPos.y)*(1.-smoothstep(5.12,5.42,lampPos.y));
+        outgoingLight+=diffuseColor.rgb*vec3(1.,0.97,0.89)*lampPower*below*(0.18+pool*along);
+        #include <opaque_fragment>`,
+        );
+    };
+  }
   const snowSceneUpdate = snowScene(rig, mats);
   const ground = new T.Color(0x92918a),
     snowBounce = new T.Color(0xc0ced9);
@@ -815,6 +883,11 @@ export function line(scene, rig) {
     // Wet exterior surfaces absorb more diffuse light; the rail head keeps
     // a narrow highlight. Tunnel lining uses its own dry material instances.
     mats.concrete.color.setHex(rain ? 0xc1c7c5 : 0xffffff);
+    mats.platform_concrete.color.copy(mats.concrete.color);
+    lampPower.value = night ? 1.05 : dusk ? 0.42 : 0;
+    const nearby = stations.find((st) => Math.abs(st.center - train.s) < 1600);
+    if (nearby)
+      platformOrigin.value.set(X(nearby.center) + 2.15, height(nearby.center));
     mats.slab.color.setHex(rain ? 0xb5bcb8 : 0xffffff);
     mats.steel.roughness = rain ? 0.19 : 0.32;
     // A narrow sky reflection keeps the polished running strip distinct

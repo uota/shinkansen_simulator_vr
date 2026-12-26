@@ -84,6 +84,9 @@ test("clock records passing once and records arrival at rest", () => {
   t.step(0.01);
   assert.equal(time, t.passedAt);
   const a = new Train(4);
+  a.s = end - 0.5;
+  a.v = 0.3;
+  a.b = 3;
   for (let i = 0; i < 15000; i++) a.step(0.01);
   assert.ok(a.arrivedAt !== null && Math.abs(a.s - end) < 2);
 });
@@ -103,6 +106,19 @@ test("brake cylinder builds up, vents and responds to emergency; reservoir recha
   t.mr = 0.75;
   t.step(0.01);
   assert.ok(t.mr > 0.75);
+});
+test("protection boards coincide with the ATC stop points on platform tracks", () => {
+  const markers = boards.filter((b) => b.kind === "protection");
+  assert.deepEqual(
+    markers.map((b) => b.s),
+    [90, 31315, 62090, 80090],
+  );
+  const local = new Train(0, "local");
+  for (const { s, x } of markers.slice(1)) {
+    assert.equal(local.supervision(s - 1).point, s);
+    assert.equal(local.supervision(s).cap, 0);
+    assert.ok(x < routeOffset(s, local));
+  }
 });
 test("stop targets line up with the cab side window", () => {
   assert.deepEqual(

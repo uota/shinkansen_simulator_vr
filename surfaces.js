@@ -379,6 +379,25 @@ function portalLabel(text) {
     }),
   });
 }
+function protectionMarker() {
+  const map = surface(256, 256, (g, fill) => {
+    fill("#ff7206", 0, 0, 256, 256);
+    // Counter the roll of the square plate so the cross stays upright.
+    g.translate(128, 128);
+    g.rotate(Math.PI / 4);
+    fill("#151216", -24, -182, 48, 364);
+    fill("#151216", -182, -24, 364, 48);
+    for (const y of [-141, 141]) {
+      g.fillStyle = "#ddd9ca";
+      g.beginPath();
+      g.arc(0, y, 6, 0, 2 * Math.PI);
+      g.fill();
+    }
+  });
+  map.wrapS = map.wrapT = T.ClampToEdgeWrapping;
+  return new T.MeshBasicMaterial({ map, toneMapped: false });
+}
+
 function approachMarker() {
   return new T.MeshBasicMaterial({
     map: surface(240, 400, (g, f) => {
@@ -478,6 +497,7 @@ export function finishes() {
     new T.MeshStandardMaterial({ map, roughness: 0.88, ...options });
   return {
     approach: approachMarker(),
+    protection: protectionMarker(),
     stop12: stopMarker(12),
     stop10: stopMarker(10),
     stop8: stopMarker(8),

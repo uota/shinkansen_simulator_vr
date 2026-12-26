@@ -35,10 +35,16 @@ function snowCover(mats) {
   }
   // Do not whiten wires, rail webs, markers or the sides of parapets.
   // The normal and width are evaluated once per vertex of each instance.
-  for (const key of ["plain", "concrete", "poly"])
+  for (const key of [
+    "plain",
+    "concrete",
+    "poly",
+    "platform_plain",
+    "platform_concrete",
+  ])
     coat(
       mats[key],
-      "roof",
+      key.startsWith("platform_") ? "platform-roof" : "roof",
       `diffuseColor.rgb = mix(diffuseColor.rgb,ice,cover*.93);`,
       `float width = length(instanceMatrix[0].xyz);
        cover = smoothstep(.42,.92,normal.y) * smoothstep(.15,.31,width);`,

@@ -721,12 +721,14 @@ export function cab(rig) {
   }
   function refreshMain(t) {
     const { cap, target, point } = t.supervision(t.s),
-      warn = !!(t.auto || t.eb);
-    const status = t.warning
-      ? "減速予告"
-      : t.manualApproach
-        ? "手動制動"
-        : t.status;
+      warn = !!(t.auto || t.eb || t.overrun);
+    const status = t.overrun
+      ? t.status
+      : t.warning
+        ? "減速予告"
+        : t.manualApproach
+          ? "手動制動"
+          : t.status;
     const distance = Math.max(0, Math.round(point - t.s));
     const key = [
       status,
@@ -783,7 +785,7 @@ export function cab(rig) {
     r(12, 335, 744, 2, line);
     w("目標", 28, 383, 31, cyan);
     w(target + " km/h", 315, 384, 37, white, "right");
-    w("残距離", 379, 383, 30, cyan);
+    w(target === 0 ? "防護点まで" : "残距離", 379, 383, 30, cyan);
     w(distance + " m", 741, 384, 37, white, "right");
     main.update();
   }
@@ -805,7 +807,7 @@ export function cab(rig) {
     }
 
     const time = clockText(t.now),
-      distance = Math.max(0, call.s - t.s).toFixed(1),
+      distance = (call.s - t.s).toFixed(1),
       slope = grade(t.s).toFixed(1),
       acceleration = (t.a * 3.6).toFixed(2);
     const key = [
