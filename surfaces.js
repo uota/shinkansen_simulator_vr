@@ -340,12 +340,21 @@ function trees() {
   });
   // The species corresponds to the crown width / height band used by plant().
   material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
+    const tint = "varying vec3 crownTint;\n";
+    shader.vertexShader = tint + shader.vertexShader.replace(
       "#include <uv_vertex>",
       `#include <uv_vertex>
       float aspect = length(instanceMatrix[0].xyz)/length(instanceMatrix[1].xyz);
       float cell = step(.46,aspect)+step(.72,aspect)+step(1.03,aspect);
+      // Use instance dimensions so colour stays stable as scenery moves.
+      float warmth = fract(aspect*37.13)-.5;
+      crownTint = mix(vec3(.61,.69,.77),vec3(1.21,1.13,1.01),vMapUv.y)
+                + warmth*vec3(.27,.13,-.08);
       vMapUv = .5*(vMapUv+vec2(mod(cell,2.),floor(cell*.5)));`,
+    );
+    shader.fragmentShader = tint + shader.fragmentShader.replace(
+      "#include <map_fragment>",
+      "#include <map_fragment>\ndiffuseColor.rgb *= crownTint;",
     );
   };
   return material;

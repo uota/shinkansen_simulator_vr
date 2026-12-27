@@ -34,6 +34,8 @@ float h=max(.0,v.y);
 float sun=pow(max(dot(v,normalize(vec3(-.72,.83,-.48))),.0),8.);
 vec3 c=mix(vec3(.57,.65,.68),vec3(.10,.235,.365),1.-exp(-h*3.9));
 c+=vec3(.22,.20,.16)*sun;
+// Forward scattering around the sun, attenuated by the cloud layer below.
+c+=vec3(.42,.35,.24)*pow(sun,14.);
 vec2 uv=v.xz/(.11+h)*vec2(.22,.42);
 float n=noise(uv)*.64+noise(uv*2.61)*.26+noise(uv*9.8)*.1;
 float cloud=smoothstep(.42,.68,n+.12*noise(uv*17.1)-.07);
@@ -56,6 +58,9 @@ float m=.018-k*.018+ridges*.33+.014*sin(5.*v.x+k*3.75)+.01*cos(13.*v.x+3.*k);
 vec3 rock=mix(vec3(.38,.46,.49),vec3(.14,.19,.19),k*.31);
 rock+=(noise(t*18.+v.y*9.)-.5)*.052;
 rock+=.040*max(0.,.8-10.*v.y);
+// Distant ridges pick up more skylight, especially in low valleys.
+float haze=(.08+.24*exp(-h*24.))*(1.-.27*k);
+rock=mix(rock,vec3(.51,.64,.76)+sun*vec3(.32,.24,.15),haze);
 
 rock=mix(rock,mix(vec3(.42,.24,.24),vec3(.061,.057,.09),k*.305)+.11*(rock-.3),dusk);
 rock=mix(rock,vec3(.28,.35,.41)+.16*rock,rain);
