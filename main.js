@@ -54,7 +54,7 @@ onresize = resize;
 renderer.domElement.addEventListener("webglcontextrestored", resize);
 resize();
 const desk = cab(rig),
-  move = line(scene, rig);
+  move = line(scene, rig, renderer);
 const scenario = $("#scenario");
 const runs = {
   express: [

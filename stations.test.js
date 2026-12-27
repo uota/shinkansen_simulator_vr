@@ -111,13 +111,14 @@ test("protection boards coincide with the ATC stop points on platform tracks", (
   const markers = boards.filter((b) => b.kind === "protection");
   assert.deepEqual(
     markers.map((b) => b.s),
-    [90, 31315, 62090, 80090],
+    [190, 31415, 62190, 80190],
   );
   const local = new Train(0, "local");
   for (const { s, x } of markers.slice(1)) {
     assert.equal(local.supervision(s - 1).point, s);
     assert.equal(local.supervision(s).cap, 0);
-    assert.ok(x < routeOffset(s, local));
+    assert.ok(layout(s).offset > 4.3);
+    assert.ok(Math.abs(x - routeOffset(s, local) + 2.28) < 1e-6);
   }
 });
 test("stop targets line up with the cab side window", () => {

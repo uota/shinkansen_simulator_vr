@@ -680,7 +680,7 @@ export function cab(rig) {
       t.doorsOpen ? yellow : mint,
     );
     w(t.speed > 0 ? "走行中" : "停止中", 380, 266, 35, white, "center");
-    w("DS-ATC", 740, 266, 35, mint, "right");
+    w("ATC", 740, 266, 35, mint, "right");
     r(24, 295, 720, 2, "#687582");
     function pressureBar(y, label, value, max, color) {
       w(label, 28, y, 35);
@@ -722,13 +722,7 @@ export function cab(rig) {
   function refreshMain(t) {
     const { cap, target, point } = t.supervision(t.s),
       warn = !!(t.auto || t.eb || t.overrun);
-    const status = t.overrun
-      ? t.status
-      : t.warning
-        ? "減速予告"
-        : t.manualApproach
-          ? "手動制動"
-          : t.status;
+    const status = !t.overrun && t.warning ? "減速予告" : t.status;
     const distance = Math.max(0, Math.round(point - t.s));
     const key = [
       status,
@@ -750,7 +744,7 @@ export function cab(rig) {
       cyan = "#58dcff";
     r(0, 0, 768, 404, face);
     r(12, 10, 165, 52, "#173776");
-    w("DS-ATC", 94, 48, 33, white, "center");
+    w("ATC", 94, 48, 33, white, "center");
     w(status, 353, 49, 35, warn ? red : t.warning ? yellow : mint, "center");
     r(531, 10, 225, 52, yellow);
     w("信号", 544, 47, 29, face);

@@ -94,15 +94,17 @@ try {
       };
       renderer.render(scene, camera);
       move(train, 1 / 72);
+      const map = mesh.parent.userData.shadeMap;
       return (
-        transferred && !drawn && mesh.material.visible && mesh.parent !== scene
+        transferred && !drawn && mesh.material.visible && mesh.parent !== scene &&
+        !!map && renderer.properties.get(map).__version === map.version
       );
     }
     return false;
   });
   assert.ok(
     uploaded,
-    "Staged mesh must upload without drawing and be restored",
+    "Staged geometry and terrain mask must upload before the first draw",
   );
   console.table(results);
   for (const r of results) {

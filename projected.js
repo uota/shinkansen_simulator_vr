@@ -165,6 +165,7 @@ export function projectShadows(group, start, mats, trees, light) {
     }
     mesh.material = copies.get(source);
   }
+  if (map) group.userData.shadeMap = map;
   group.userData.disposeShadows = () => {
     map?.dispose();
     for (const material of copies.values()) material.dispose();

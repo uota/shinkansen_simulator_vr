@@ -297,7 +297,7 @@ export class Train {
       }
       return;
     }
-    if (["cut", "up", "down", "apply"].includes(k)) this.cruise = 0;
+    if (["reset", "cut", "up", "down", "apply"].includes(k)) this.cruise = 0;
     if (k === "reset") {
       this.resetUntil = this.time + 0.22;
       if (!this.v && !this.p && this.b >= 1) {

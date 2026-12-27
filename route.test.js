@@ -66,7 +66,7 @@ test("manual operation and ATC take priority over cruise", () => {
   const parked = new Train();
   parked.control("cruise");
   assert.equal(parked.cruise, 0);
-  for (const action of ["cruise", "up", "down", "cut", "apply"]) {
+  for (const action of ["reset", "cruise", "up", "down", "cut", "apply"]) {
     const t = new Train(1);
     t.control("cruise");
     t.control(action);
@@ -86,6 +86,6 @@ test("manual operation and ATC take priority over cruise", () => {
     assert.ok(!t.eb);
   }
   assert.equal(t.v, 0);
-  assert.ok(Math.abs(t.s - (end + 90)) < 2);
+  assert.ok(Math.abs(t.s - (end + 190)) < 2);
   assert.ok(t.overrun && !t.doorsOpen);
 });

@@ -107,14 +107,14 @@ test("station approach uses two brake applications with a manual window", () => 
   }
   assert.equal(applications, 2);
   assert.equal(t.v, 0);
-  assert.ok(Math.abs(t.s - (end + 90)) < 1);
+  assert.ok(Math.abs(t.s - (end + 190)) < 1);
   assert.ok(t.overrun && !t.doorsOpen && t.arrivedAt === null);
 });
 test("manual braking stops at the marker before ATC protection intervenes", () => {
   const t = new Train(4);
-  assert.equal(t.supervision(end + 80).point, end + 90);
+  assert.equal(t.supervision(end + 80).point, end + 190);
   assert.ok(t.supervision(end + 80).cap > 0);
-  assert.equal(t.supervision(end + 90).cap, 0);
+  assert.equal(t.supervision(end + 190).cap, 0);
   for (let i = 0; i < 15000 && !t.doorsOpen; i++) {
     if (end - t.s < 560) drive(t);
     t.step(0.01);

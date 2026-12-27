@@ -301,7 +301,8 @@ function* section(start, mats, train, intersectsTile, light) {
       [8, 2.91],
     ]) {
       put(x, y, s + 0.117, 0.19, 0.25, 0.089, iron);
-      put(x, y, s + 0.056, width, width, 0.105, 0x191b1e, "plain", Math.PI / 4);
+      // At 80 km a float32 step exceeds the former 3.5 mm face clearance.
+      put(x, y, s + 0.075, width, width, 0.075, 0x191b1e, "plain", Math.PI / 4);
       put(x, y, s, width, width, 1, white, `stop${cars}`, Math.PI / 4, 0, flat);
     }
   }
@@ -702,7 +703,7 @@ function boreEnd(scene) {
     screen.rotation.y = a;
   };
 }
-export function line(scene, rig) {
+export function line(scene, rig, renderer) {
   const ahead = boreEnd(scene),
     behind = boreEnd(scene);
   const adaptation = { value: 0 },
@@ -832,6 +833,10 @@ export function line(scene, rig) {
   function stage(job) {
     const group = job.group;
     if (!warmup || !group || job.uploaded >= group.children.length) return;
+    // Invisible staging uploads geometry only. Prepare the tile's unique
+    // texture and mip levels before it can be sampled by either eye.
+    if (job.uploaded === 0 && group.userData.shadeMap)
+      renderer.initTexture(group.userData.shadeMap);
     const mesh = group.children[0];
     staged = { group, mesh, material: mesh.material, shadow: mesh.castShadow };
     mesh.material = hidden;
