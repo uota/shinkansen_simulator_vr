@@ -22,6 +22,18 @@ export function createEngine(audio) {
   limiter.ratio.value = 5;
   bus.gain.value = 0.76;
   bus.connect(limiter).connect(audio.destination);
+  // The strongest recorded partial shifts from the third to the fifth.
+  // Preserve their relative levels across the two overlapping tones.
+  const partials = (...weights) =>
+    audio.createPeriodicWave(
+      new Float32Array(weights.length),
+      Float32Array.from(weights),
+      {
+        disableNormalization: true,
+      },
+    );
+  const first = partials(0, 0.17, 0, 1, 0, 0.025);
+  const second = partials(0, 0.21, 0, 0.18, 0, 1, 0, 0.06);
   const samples = audio.createBuffer(1, audio.sampleRate * 4, audio.sampleRate);
   const data = samples.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -286,36 +298,50 @@ export function createEngine(audio) {
     previousTrain = t;
     previousCap = cap;
     const state = t.eb ? "eb" : t.auto ? "auto" : t.warning ? "warn" : "";
-    // Two resonances repeatedly heard in the museum recording. Avoid
-    // restarting the notification for short warning/brake transitions.
+    // Avoid restarting the notification for short warning/brake transitions.
     if (
       (raised && !t.eb) ||
       (state && last !== state && (state === "eb" || time >= ringReady))
     ) {
       const emergency = state === "eb";
       ringReady = time + 2.4;
-      const strike = (hz, delay, level, decay) => {
+      const strike = (hz, delay, level, decay, wave, attack, sustain) => {
         const osc = audio.createOscillator(),
           g = audio.createGain(),
           start = time + delay;
-        osc.frequency.setValueAtTime(hz * 1.002, start);
-        osc.frequency.exponentialRampToValueAtTime(hz, start + 0.027);
+        if (wave) {
+          osc.setPeriodicWave(wave);
+          osc.frequency.setValueAtTime(hz, start);
+        } else {
+          osc.frequency.setValueAtTime(hz * 1.002, start);
+          osc.frequency.exponentialRampToValueAtTime(hz, start + 0.027);
+        }
         osc.connect(g).connect(bus);
         g.gain.setValueAtTime(0, start);
-        g.gain.linearRampToValueAtTime(level, start + 0.006);
-        g.gain.exponentialRampToValueAtTime(level * 0.39, start + decay * 0.54);
+        g.gain.linearRampToValueAtTime(level, start + attack);
+        if (wave) {
+          g.gain.exponentialRampToValueAtTime(level * 0.88, start + sustain);
+          g.gain.exponentialRampToValueAtTime(
+            level * 0.13,
+            start + sustain + 0.65,
+          );
+        } else {
+          g.gain.exponentialRampToValueAtTime(
+            level * 0.39,
+            start + decay * 0.54,
+          );
+        }
         g.gain.exponentialRampToValueAtTime(0.00001, start + decay);
         osc.start(start);
         osc.stop(start + decay + 0.01);
       };
       if (emergency) {
-        for (const delay of [0, 0.22, 0.44]) strike(960, delay, 0.058, 0.34);
+        for (const delay of [0, 0.22, 0.44])
+          strike(960, delay, 0.058, 0.34, null, 0.006);
       } else {
         const level = state === "warn" ? 0.021 : 0.029;
-        strike(3432, 0, level * 0.51, 0.67);
-        strike(1716, 0, level * 0.15, 0.39);
-        strike(2604, 0.61, level, 0.88);
-        strike(1302, 0.61, level * 0.22, 0.42);
+        strike(868.3, 0, level, 1.92, first, 0.018, 0.33);
+        strike(686.6, 0.44, level * 0.29, 1.6, second, 0.31, 0.45);
       }
     }
     last = state;
