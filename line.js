@@ -19,6 +19,7 @@ import { finishes, groundCover } from "./surfaces.js";
 import { atmosphere } from "./sky.js";
 import { lighting } from "./lighting.js";
 import { snowScene } from "./snow.js";
+import { hasPosts, projectShadows } from "./projected.js";
 const cube = new T.BoxGeometry(),
   flat = new T.PlaneGeometry();
 // The adjoining arch segments overlap. Away from the portals, only the
@@ -46,7 +47,8 @@ function freezeTile(mesh, intersectsTile) {
   mesh.boundingSphere = mesh.boundingBox.getBoundingSphere(new T.Sphere());
   mesh.intersectsFrustum = intersectsTile;
 }
-function* section(start, mats, train, intersectsTile) {
+function* section(start, mats, train, intersectsTile, light) {
+  const crowns = new Map();
   // A cross-section shares the same curve, elevation and grade across its
   // rails, fasteners, walls and catenary. Discard this cache after building.
   const samples = new Map();
@@ -96,6 +98,8 @@ function* section(start, mats, train, intersectsTile) {
       p.y + y,
       -anchor - x * p.sin - (s - anchor) * p.cos,
     );
+    if (finish === "tree" && !crowns.has(s))
+      crowns.set(s, { x: dummy.position.x, z: dummy.position.z, w, h });
     const slope = level ? 0 : s === anchor ? p.slope : sample(s).slope;
     dummy.rotation.set(slope + pitch, p.a + turn, roll, "YXZ");
     dummy.scale.set(w, h, d);
@@ -391,7 +395,7 @@ function* section(start, mats, train, intersectsTile) {
         if (wide && i % 50 === 0)
           put(2.15 + side * (3.45 + spread), 7.27, s, 0.075, 0.68, 0.075, iron);
       }
-      if (!inside && !river && !(s > 68345 && s < 68400) && i % 50 === 0)
+      if (i % 50 === 0 && hasPosts(start, s))
         post(s, side, wide);
     }
     if (inside) lining(s, i);
@@ -632,6 +636,10 @@ function* section(start, mats, train, intersectsTile) {
     freezeTile(mesh, intersectsTile);
     group.add(mesh);
   }
+  if (!inside && !river) {
+    yield;
+    projectShadows(group, start, mats, crowns.values(), light);
+  }
   group.userData.lod = lod;
   group.matrixAutoUpdate = false;
   group.matrixWorldAutoUpdate = false;
@@ -843,6 +851,7 @@ export function line(scene, rig) {
   }
   function release(group) {
     scene.remove(group);
+    group.userData.disposeShadows?.();
     for (const mesh of group.children)
       if (mesh.isInstancedMesh) mesh.dispose();
       else mesh.geometry.dispose();
@@ -859,8 +868,17 @@ export function line(scene, rig) {
       }
     } while (performance.now() < deadline);
   }
+  const light = {
+    direction: { value: new T.Vector2() },
+    track: { value: 0 },
+    ground: { value: 0 },
+  };
   function begin(x, train) {
-    return { x, uploaded: 0, builder: section(x, mats, train, intersectsTile) };
+    return {
+      x,
+      uploaded: 0,
+      builder: section(x, mats, train, intersectsTile, light),
+    };
   }
   return (train, dt, sameScene = false) => {
     restore();
@@ -904,6 +922,8 @@ export function line(scene, rig) {
     sky.material.uniforms.dusk.value = Number(dusk);
     sky.material.uniforms.rain.value = Number(rain);
     const snow = train.weather === "snow";
+    light.track.value = night ? 0 : rain || snow ? 0.08 : dusk ? 0.35 : 0.49;
+    light.ground.value = night ? 0 : rain || snow ? 0.12 : dusk ? 0.22 : 0.45;
     mats.road.color.setHex(rain ? 0x969fa2 : 0xffffff);
     mats.road.roughness = rain ? 0.41 : 0.94;
     sky.material.uniforms.snow.value = Number(snow);
@@ -941,6 +961,8 @@ export function line(scene, rig) {
     if (!pending.group) advance(pending, performance.now() + 0.6);
     stage(pending);
     for (const [x, g] of chunks) {
+      if (g.userData.road) g.userData.road.roughness = mats.road.roughness;
+      if (g.userData.steel) g.userData.steel.roughness = mats.steel.roughness;
       const distant = x - s > 350;
       if (g.userData.distant === distant) continue;
       g.userData.distant = distant;
@@ -965,6 +987,8 @@ export function line(scene, rig) {
     const focus = s + 30;
     const target = sun.target.position.set(X(focus), height(focus), -focus);
     const direction = dusk ? evening : daylight;
+    const { x: sx, y: sy, z: sz } = direction.offset;
+    light.direction.value.set(-sx / sy, -sz / sy);
     for (const axis of direction.axes) {
       const distance = target.dot(axis);
       target.addScaledVector(
