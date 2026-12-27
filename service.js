@@ -4,9 +4,9 @@ export const pass = 31100,
 // Route geometry, in metres. The protection point is beyond the platform.
 export const platformHalf = 205,
   markerOffset = 125;
-// Leave 110 m to the switch tip, where the two track centres are still 4.38 m apart.
-export const throat = 425;
-export const protectionOffset = throat - markerOffset - 110;
+// Leave the protection point at the start of the return curve.
+export const throat = 425, lead = 145;
+export const protectionOffset = throat - markerOffset - lead;
 export const serviceNames = {
   short: "区間速達",
   express: "速達",

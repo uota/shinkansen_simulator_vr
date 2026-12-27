@@ -1,5 +1,5 @@
-import { markerOffset, platformHalf, protectionOffset, throat } from "./service.js";
-export { platformHalf, throat };
+import { lead, markerOffset, platformHalf, protectionOffset, throat } from "./service.js";
+export { lead, platformHalf, throat };
 import { pass, end, lineEnd } from "./train.js";
 export const stations = [
   { center: -125, stop: true },
@@ -7,8 +7,7 @@ export const stations = [
   { center: end - 125, stop: true },
   { center: lineEnd - 125, stop: true },
 ];
-export const turnoutLength = 71,
-  lead = 145;
+export const turnoutLength = 71;
 // 55 m curved switch lead into a 1:18 tangent, then the reverse curve.
 // Both end slopes are zero. The first 71 m represent the turnout proper.
 export function separation(u) {

@@ -290,7 +290,8 @@ export function traffic(scene) {
   return (t) => {
     const other = approaching(t);
     glow.opacity = other ? T.MathUtils.smoothstep(other.delta, 0, 16) : 0;
-    const rear = t.leadingRear;
+    const rear = t.service === "express" ? t.leadingRear :
+      (t.overtaking?.front ?? -Infinity) - preceding.length * carLength;
     for (let i = 0; i < coaches.length; i++) {
       const coach = coaches[i];
       coach.visible = !!other;
@@ -298,7 +299,7 @@ export function traffic(scene) {
         place(coach, other.front + (i + 0.5) * carLength, 4.3, i === 9);
       const lead = preceding[i];
       lead.visible =
-        t.service === "express" && rear - t.s < 1100 && rear - t.s > -500;
+        rear - t.s < 1100 && rear - t.s > -500;
       if (lead.visible) place(lead, rear + (9.5 - i) * carLength, 0, i !== 9);
     }
   };

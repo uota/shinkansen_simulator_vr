@@ -86,6 +86,6 @@ test("manual operation and ATC take priority over cruise", () => {
     assert.ok(!t.eb);
   }
   assert.equal(t.v, 0);
-  assert.ok(Math.abs(t.s - (end + 190)) < 2);
+  assert.ok(Math.abs(t.s - (end + 155)) < 2);
   assert.ok(t.overrun && !t.doorsOpen);
 });

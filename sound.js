@@ -226,7 +226,8 @@ export function createEngine(audio) {
       t.weather === "rain" && !bore ? 0.009 + 0.008 * ratio : 0,
       0.29,
     );
-    const other = approaching(t);
+    const pass = t.overtaking;
+    const other = pass && pass.delta > -550 ? pass : approaching(t);
     const d = other?.delta ?? 1200;
     const strength = other ? (other.v + t.v) / 165 : 0;
     const distance = Math.max(d, -250 - d, 0);

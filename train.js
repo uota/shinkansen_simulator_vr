@@ -30,7 +30,7 @@ export const starts = [
     speed: 220,
     elapsed: 870,
     localTime: 1150,
-    expressTime: 910,
+    expressTime: 880,
     expressSpeed: 300,
   },
   { s: pass - 1500, speed: 310, elapsed: 522, localTime: 545 },
@@ -253,7 +253,15 @@ export class Train {
       !this.eb
     );
   }
+  get overtaking() {
+    const { passTime, s } = this.call;
+    if (passTime === undefined) return null;
+    const v = 275 / 3.6;
+    const front = s + (this.time - passTime) * v;
+    return { front, v, delta: this.s - front };
+  }
   get status() {
+    if (this.doorsOpen && this.overtaking?.delta > -250) return "戸開・通過待ち";
     if (this.eb) return "非常制動";
     if (this.overrun) return "停止位置超過";
     return this.arrivedAt !== null
@@ -428,6 +436,8 @@ export class Train {
     ) {
       call.actual = this.time;
       this.doorsOpen = true;
+      if (call.depart !== null && Math.random() < 0.4)
+        call.passTime = this.time + 8 + Math.random() * 4;
       this.p = 0;
       this.cruise = 0;
       if (call.depart === null) this.arrivedAt = this.now;

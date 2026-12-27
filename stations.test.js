@@ -111,7 +111,7 @@ test("protection boards coincide with the ATC stop points on platform tracks", (
   const markers = boards.filter((b) => b.kind === "protection");
   assert.deepEqual(
     markers.map((b) => b.s),
-    [190, 31415, 62190, 80190],
+    [155, 31380, 62155, 80155],
   );
   const local = new Train(0, "local");
   for (const { s, x } of markers.slice(1)) {

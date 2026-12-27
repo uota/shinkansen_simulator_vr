@@ -107,14 +107,14 @@ test("station approach uses two brake applications with a manual window", () => 
   }
   assert.equal(applications, 2);
   assert.equal(t.v, 0);
-  assert.ok(Math.abs(t.s - (end + 190)) < 1);
+  assert.ok(Math.abs(t.s - (end + 155)) < 1);
   assert.ok(t.overrun && !t.doorsOpen && t.arrivedAt === null);
 });
 test("manual braking stops at the marker before ATC protection intervenes", () => {
   const t = new Train(4);
-  assert.equal(t.supervision(end + 80).point, end + 190);
+  assert.equal(t.supervision(end + 80).point, end + 155);
   assert.ok(t.supervision(end + 80).cap > 0);
-  assert.equal(t.supervision(end + 190).cap, 0);
+  assert.equal(t.supervision(end + 155).cap, 0);
   for (let i = 0; i < 15000 && !t.doorsOpen; i++) {
     if (end - t.s < 560) drive(t);
     t.step(0.01);
@@ -165,13 +165,13 @@ test("preceding service releases occupied blocks as its rear clears", () => {
   assert.ok(t.supervision(60800).cap > 150);
 });
 
-for (const diagram of ["morning", "evening", "wet"]) {
+for (const diagram of ["standard", "morning", "evening", "wet"]) {
   test(diagram + " timetable is reachable at line speed", () => {
     for (const service of ["express", "local", "short"]) {
       const t = new Train(0, service, diagram);
       const departure = t.originTime;
       t.weather = "night";
-      assert.equal(t.originTime, departure);
+      assert.equal(t.originTime, departure + (diagram === 'standard' ? 43200 : 0));
       t.b = 0;
       let high = 0;
       for (let i = 0; i < 200000 && t.arrivedAt === null; i++) {
@@ -216,4 +216,29 @@ test("a preceding train imposes one continuous stop curve", () => {
     last = cap;
   }
   assert.equal(last, 0);
+});
+
+test("local waits while a faster train clears the platform", (ctx) => {
+  ctx.mock.method(Math, "random", () => 0);
+  const t = new Train(0, "local");
+  t.s = t.call.s;
+  t.time = t.call.due;
+  t.step(0.01);
+  assert.equal(t.status, "戸開・通過待ち");
+  assert.ok(t.overtaking.delta > 0);
+  run(t, 12);
+  assert.ok(t.overtaking.delta < -250);
+  assert.equal(t.status, "戸開・停車中");
+  run(t, 24);
+  assert.ok(t.ready);
+});
+
+test("standard express can pass Central on time from the 5.7 km start", () => {
+  const t = new Train(2, "express");
+  const central = t.call;
+  while (t.time <= central.due && central.actual === null) {
+    drive(t);
+    t.step(0.01);
+  }
+  assert.ok(central.actual !== null && central.actual <= central.due);
 });
